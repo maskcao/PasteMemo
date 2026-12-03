@@ -369,6 +369,8 @@ final class ScreenshotSelectionSurfaceView: NSView {
     private var textCancelling = false
     private var chipView: NSView?
     private var chipWorkItem: DispatchWorkItem?
+    /// 取色复制后延迟退出截图的计时器：色值已进剪贴板，提示展示片刻即收场
+    private var colorCopyExitWorkItem: DispatchWorkItem?
 
     private enum DragMode { case none, drawing, moving, resizing }
     private var dragMode: DragMode = .none
@@ -706,6 +708,8 @@ final class ScreenshotSelectionSurfaceView: NSView {
     }
 
     override func mouseDown(with event: NSEvent) {
+        // 取色复制后用户又点了：说明想继续操作，取消待触发的自动退出
+        cancelColorCopyExit()
         stopCursorAssertion()
         let point = self.point(for: event)
         window?.makeFirstResponder(self)
@@ -1599,7 +1603,7 @@ final class ScreenshotSelectionSurfaceView: NSView {
                 saveToFile()
                 return
             case "c":
-                // 放大镜可见 = 正在取色，⌘C 复制色值；否则照旧复制选区图片
+                // 放大镜可见 = 正在取色，⌘C 复制色值（提示片刻后自动退出截图）；否则照旧复制选区图片
                 if let point = magnifierPoint, let value = currentColorText(at: point) {
                     copyColorValue(value)
                 } else {
@@ -1683,12 +1687,32 @@ final class ScreenshotSelectionSurfaceView: NSView {
         showChip(L10n.tr("action.copied"))
     }
 
-    /// 复制光标处的色值（HEX / RGB，随 Shift 切换）
+    /// 复制光标处的色值（HEX / RGB，随 Shift 切换）；色值进剪贴板即完成使命，
+    /// chip 提示展示片刻后自动退出截图（用户中途开始新交互则取消自动退出）
     private func copyColorValue(_ value: String) {
         let pasteboard = NSPasteboard.general
         pasteboard.clearContents()
         pasteboard.setString(value, forType: .string)
         showChip("\(L10n.tr("screenshot.color.copied")) \(value)", near: magnifierPoint)
+        scheduleColorCopyExit()
+    }
+
+    /// 复制色值后延迟退出截图：留出 chip 提示的展示时间；重复 ⌘C 重置计时
+    private func scheduleColorCopyExit() {
+        cancelColorCopyExit()
+        let item = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            self.cancelColorCopyExit()
+            self.owner?.cancel()
+        }
+        colorCopyExitWorkItem = item
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.4, execute: item)
+    }
+
+    /// 取色复制后若用户开始新交互（点击/拖选/标注），取消待触发的自动退出
+    private func cancelColorCopyExit() {
+        colorCopyExitWorkItem?.cancel()
+        colorCopyExitWorkItem = nil
     }
 
     /// 选区原始像素（不含标注）——OCR 用干净底图。
