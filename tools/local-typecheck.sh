@@ -16,6 +16,9 @@ FILES=(
   Sources/Engine/ScreenshotSelectionController.swift
   Sources/Views/ScreenshotEditor/ScreenshotAnnotation.swift
   Sources/Views/ScreenshotEditor/ScreenshotEditorViewModel.swift
+  Sources/Views/ScreenshotEditor/ScreenshotEditorView.swift
+  Sources/Views/ScreenshotEditor/ScreenshotEditorWindowController.swift
+  Sources/Engine/ScreenshotAnnotationSettings.swift
   Sources/Engine/ScreenshotPinWindow.swift
   Sources/Engine/ToastCenter.swift
   Sources/Views/Components/UnifiedToastView.swift
@@ -23,6 +26,12 @@ FILES=(
   Sources/Engine/ScreenshotTranslationService.swift
   Sources/Engine/LongScreenshotStitcher.swift
   Sources/Engine/ScreenshotCapture.swift
+  Sources/Engine/ColorConverter.swift
+  Sources/Engine/DiagnosticLog.swift
+  Sources/Engine/AppFocusRestorer.swift
+  Sources/Engine/ScreenshotPixelSampler.swift
+  # 本地工具链没有 SwiftDataMacros 插件，真实的 @Model 模型类型检查不过——用桩补齐
+  tools/typecheck-stubs/ClipItem.swift
   Sources/App/Localization.swift
   Sources/Engine/AI/AIClient.swift
   Sources/Engine/AI/AICLIBackend.swift
