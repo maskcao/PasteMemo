@@ -1043,6 +1043,12 @@ final class ScreenshotSelectionSurfaceView: NSView {
 
     // MARK: - Toolbar
 
+    /// 工具状态变化后让光标矩形立即重算：选区里未选工具 = 小手，选了工具 = 十字
+    private func refreshSelectionCursor() {
+        guard selection != nil else { return }
+        window?.invalidateCursorRects(for: self)
+    }
+
     @objc private func toolbarAction(_ sender: Any) {
         finishTextEntry(commit: true)
 
@@ -1075,6 +1081,7 @@ final class ScreenshotSelectionSurfaceView: NSView {
             needsDisplay = true
             syncToolbar()
             rememberCurrentSettings()
+            refreshSelectionCursor()
             window?.makeFirstResponder(self)
             return
         }
@@ -1138,6 +1145,7 @@ final class ScreenshotSelectionSurfaceView: NSView {
             textBold.toggle()
             needsDisplay = true
             syncToolbar()
+            refreshSelectionCursor()
         case 431...433:
             textAlign = control.tag - 431
             needsDisplay = true
@@ -1189,6 +1197,7 @@ final class ScreenshotSelectionSurfaceView: NSView {
         }
         needsDisplay = true
         syncToolbar()
+        refreshSelectionCursor()
         rememberCurrentSettings()
         window?.makeFirstResponder(self)
     }
@@ -1197,6 +1206,7 @@ final class ScreenshotSelectionSurfaceView: NSView {
         activeTool = activeTool == kind ? nil : kind
         needsDisplay = true
         syncToolbar()
+        refreshSelectionCursor()
     }
 
     /// 「问AI」按钮：展开 / 收起二级动作条（提取文字 / 要点提炼 / 翻译）
@@ -1625,6 +1635,7 @@ final class ScreenshotSelectionSurfaceView: NSView {
                 activeTool = nil
                 syncToolbar()
                 needsDisplay = true
+                refreshSelectionCursor()
             } else if selection != nil {
                 selection = nil
                 annotations = []
