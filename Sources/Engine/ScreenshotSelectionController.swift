@@ -1,8 +1,40 @@
 import AppKit
 import CoreGraphics
+import Darwin
 import NaturalLanguage
 import UniformTypeIdentifiers
 import Vision
+
+/// 允许本进程在非激活态（.nonactivatingPanel 且未 NSApp.activate）下修改系统光标。
+/// macOS WindowServer 默认会忽略非前台进程的 NSCursor.set() 调用，
+/// 开启连接属性 SetsCursorInBackground 后，后台面板调用 NSCursor.set() 才会真正生效，
+/// 同时不激活本应用、不打断全屏 RDP 等前台应用的输入通道。
+@MainActor
+private enum BackgroundCursorPermission {
+    private typealias DefaultConnectionFn = @convention(c) () -> UInt32
+    private typealias SetConnectionPropertyFn = @convention(c) (UInt32, UInt32, CFString, CFTypeRef) -> CGError
+
+    private static var getConnFn: DefaultConnectionFn?
+    private static var setPropFn: SetConnectionPropertyFn?
+    private static var resolved = false
+
+    static func setEnabled(_ enabled: Bool) {
+        if !resolved {
+            resolved = true
+            if let handle = dlopen(nil, RTLD_LAZY),
+               let connSym = dlsym(handle, "_CGSDefaultConnection"),
+               let propSym = dlsym(handle, "CGSSetConnectionProperty") {
+                getConnFn = unsafeBitCast(connSym, to: DefaultConnectionFn.self)
+                setPropFn = unsafeBitCast(propSym, to: SetConnectionPropertyFn.self)
+            }
+        }
+        guard let getConnFn, let setPropFn else { return }
+        let cid = getConnFn()
+        let value: CFBoolean = enabled ? kCFBooleanTrue : kCFBooleanFalse
+        let result = setPropFn(cid, cid, "SetsCursorInBackground" as CFString, value)
+        DiagnosticLog.log("CURSOR SetsCursorInBackground(\(enabled)): cid=\(cid) result=\(result.rawValue)")
+    }
+}
 
 /// 长截图（滚动截图）会话状态。开始捕获后选区面板整体隐藏（点击穿透 + 透明），
 /// 只留 HUD 浮窗，帧采集与拼接都围绕这个会话进行。
@@ -121,6 +153,8 @@ final class ScreenshotSelectionController: NSObject {
         // 通道也不会重新 engage（单击被吃、滚轮退回本地缩放的根因）。
         // 改 nonactivating 面板：面板照常成为 key 收键盘/鼠标，但应用不被激活，
         // 前台应用（RDP）的输入通道全程不受影响。
+        // 同时开启 SetsCursorInBackground，允许非激活进程通过 NSCursor.set() 切换十字光标。
+        BackgroundCursorPermission.setEnabled(true)
         for (screen, image, scale) in frozen {
             let panel = SelectionPanel(
                 screen: screen, image: image, pixelScale: scale, owner: self, windows: windows
@@ -222,6 +256,7 @@ final class ScreenshotSelectionController: NSObject {
         }
         panels.removeAll()
         isActive = false
+        BackgroundCursorPermission.setEnabled(false)
         if !UserDefaults.standard.bool(forKey: "hideDockIcon") {
             NSApp.setActivationPolicy(.regular)
         }
@@ -711,7 +746,6 @@ final class ScreenshotSelectionSurfaceView: NSView {
     }
 
     private func handleMouseDown(with event: NSEvent) {
-        stopCursorAssertion()
         let point = self.point(for: event)
         window?.makeFirstResponder(self)
         finishTextEntry(commit: true)
@@ -821,7 +855,7 @@ final class ScreenshotSelectionSurfaceView: NSView {
             break
         }
         needsDisplay = true
-        applyCursorNow()
+        applyCursorNow(invalidateRects: false)
     }
 
     override func mouseUp(with event: NSEvent) {
@@ -869,7 +903,6 @@ final class ScreenshotSelectionSurfaceView: NSView {
     }
 
     override func mouseMoved(with event: NSEvent) {
-        stopCursorAssertion()
         ensureKeyWindowForCursor()
         let point = self.point(for: event)
         // 选区完成后隐藏放大镜，别挡工具条和标注
@@ -882,6 +915,7 @@ final class ScreenshotSelectionSurfaceView: NSView {
             refreshCandidate(at: point)
         }
         needsDisplay = true
+        applyCursorNow(invalidateRects: false)
     }
 
     override func mouseExited(with event: NSEvent) {
@@ -2103,48 +2137,37 @@ final class ScreenshotSelectionSurfaceView: NSView {
 
     // MARK: - Cursor
 
-    /// 热键唤起后的一小段时间内反复断言十字光标（50ms × 30 ≈ 1.5s）：
-    /// 应用激活、窗口上屏与窗口服务器的光标归属切换存在竞态，单次 set 可能被
-    /// AppKit 的 key 窗口光标更新覆盖回箭头（「偶尔正常」「点一下才变十字」）。
-    /// 首次鼠标事件后光标矩形 / cursorUpdate 已接管，随即停表。
+    /// 面板可见期间持续断言光标（50ms 一次）：
+    /// nonactivating + screenSaver 级面板在应用未激活时，光标矩形 / cursorUpdate 常被
+    /// 窗口服务器裁定回上一个应用的箭头，单次 set 撑不过下一次鼠标事件——这就是
+    /// 「框选时还是箭头」的根因。断言按当前状态取光标（见 applyCursorNow），
+    /// 所以框选=十字、选区已定=小手、选中工具=十字、浮层=箭头都能守住。
     private var cursorAssertTimer: Timer?
-    private var cursorAssertTicksLeft = 0
 
     func startCursorAssertion() {
         stopCursorAssertion()
-        cursorAssertTicksLeft = 30
         let timer = Timer(timeInterval: 0.05, repeats: true) { [weak self] _ in
-            Task { @MainActor in self?.assertCrosshairTick() }
+            Task { @MainActor in self?.assertCursorTick() }
         }
         RunLoop.main.add(timer, forMode: .common)
         cursorAssertTimer = timer
-        NSCursor.crosshair.set()
+        applyCursorNow()
     }
 
-    private func assertCrosshairTick() {
-        guard cursorAssertTicksLeft > 0, selection == nil else {
-            stopCursorAssertion()
-            return
-        }
-        cursorAssertTicksLeft -= 1
-        NSCursor.crosshair.set()
+    private func assertCursorTick() {
+        guard let window, window.isVisible, !window.ignoresMouseEvents else { return }
+        applyCursorNow(invalidateRects: false)
     }
 
     func stopCursorAssertion() {
-        cursorAssertTicksLeft = 0
         cursorAssertTimer?.invalidate()
         cursorAssertTimer = nil
     }
 
     /// AppKit 每次光标同步（窗口成为 key、光标矩形重建、鼠标事件）都会走到这里。
-    /// 没有选区时一律十字准星，修「热键刚唤起面板时光标仍是箭头、点一下才变十字」；
-    /// 有选区后交回光标矩形机制，四边微调的 ↕ ↔ 光标仍由 resetCursorRects 提供。
+    /// 统一走 applyCursorNow，避免 nonactivating 面板走默认光标矩形时被重置回箭头。
     override func cursorUpdate(with event: NSEvent) {
-        if selection == nil {
-            NSCursor.crosshair.set()
-        } else {
-            super.cursorUpdate(with: event)
-        }
+        applyCursorNow(invalidateRects: false)
     }
 
     /// 多显示器下的真正根因（探针实验证实）：光标矩形只在 key window 上生效。
@@ -2218,15 +2241,26 @@ final class ScreenshotSelectionSurfaceView: NSView {
         }
     }
 
-    /// 状态变化（工具切换、按下 / 拖拽 / 松开、Esc）后立刻让光标跟上：
-    /// 光标矩形要等下一次鼠标事件才生效，所以鼠标就在本面板上时直接按新状态 set 一次。
-    private func applyCursorNow() {
+    /// 状态变化（工具切换、按下 / 拖拽 / 松开、Esc）与持续断言都走这里：按鼠标当前位置
+    /// 立刻 set 一次正确光标——光标矩形要等下一次鼠标事件才生效，在未激活的面板上指望不上。
+    private func applyCursorNow(invalidateRects: Bool = true) {
         guard let window else { return }
-        window.invalidateCursorRects(for: self)
-        let point = convert(window.mouseLocationOutsideOfEventStream, from: nil)
+        if invalidateRects {
+            window.invalidateCursorRects(for: self)
+        }
+        let windowPoint = window.mouseLocationOutsideOfEventStream
+        let point = convert(windowPoint, from: nil)
         guard bounds.contains(point) else { return }
-        // 文字输入框自己管 I 形光标
-        if textField?.frame.contains(point) == true { return }
+        // 命中子视图（功能条 / 参数条 / 问AI 条 / 识别结果 / 文字输入框）时按子视图类型给：
+        // 注意 hitTest 接收的是 superview（此处即 window）坐标系，不能传 flipped 后的本地 point。
+        if let hit = hitTest(windowPoint), hit !== self {
+            if isTextInput(hit) {
+                NSCursor.iBeam.set()
+            } else {
+                NSCursor.arrow.set()
+            }
+            return
+        }
         if overlayRects.contains(where: { $0.contains(point) }) {
             NSCursor.arrow.set()
             return
@@ -2236,6 +2270,15 @@ final class ScreenshotSelectionSurfaceView: NSView {
             return
         }
         canvasCursor.set()
+    }
+
+    private func isTextInput(_ view: NSView) -> Bool {
+        var current: NSView? = view
+        while let candidate = current {
+            if candidate is NSTextField || candidate is NSTextView { return true }
+            current = candidate.superview
+        }
+        return false
     }
 
     private func handleRect(at point: CGPoint) -> NSRect {
