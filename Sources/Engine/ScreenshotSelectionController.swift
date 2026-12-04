@@ -706,6 +706,11 @@ final class ScreenshotSelectionSurfaceView: NSView {
     }
 
     override func mouseDown(with event: NSEvent) {
+        handleMouseDown(with: event)
+        applyCursorNow()
+    }
+
+    private func handleMouseDown(with event: NSEvent) {
         stopCursorAssertion()
         let point = self.point(for: event)
         window?.makeFirstResponder(self)
@@ -816,9 +821,15 @@ final class ScreenshotSelectionSurfaceView: NSView {
             break
         }
         needsDisplay = true
+        applyCursorNow()
     }
 
     override func mouseUp(with event: NSEvent) {
+        handleMouseUp(with: event)
+        applyCursorNow()
+    }
+
+    private func handleMouseUp(with event: NSEvent) {
         if draft != nil {
             commitDraft()
             return
@@ -1043,12 +1054,6 @@ final class ScreenshotSelectionSurfaceView: NSView {
 
     // MARK: - Toolbar
 
-    /// 工具状态变化后让光标矩形立即重算：选区里未选工具 = 小手，选了工具 = 十字
-    private func refreshSelectionCursor() {
-        guard selection != nil else { return }
-        window?.invalidateCursorRects(for: self)
-    }
-
     @objc private func toolbarAction(_ sender: Any) {
         finishTextEntry(commit: true)
 
@@ -1081,7 +1086,7 @@ final class ScreenshotSelectionSurfaceView: NSView {
             needsDisplay = true
             syncToolbar()
             rememberCurrentSettings()
-            refreshSelectionCursor()
+            applyCursorNow()
             window?.makeFirstResponder(self)
             return
         }
@@ -1145,7 +1150,7 @@ final class ScreenshotSelectionSurfaceView: NSView {
             textBold.toggle()
             needsDisplay = true
             syncToolbar()
-            refreshSelectionCursor()
+            applyCursorNow()
         case 431...433:
             textAlign = control.tag - 431
             needsDisplay = true
@@ -1197,7 +1202,7 @@ final class ScreenshotSelectionSurfaceView: NSView {
         }
         needsDisplay = true
         syncToolbar()
-        refreshSelectionCursor()
+        applyCursorNow()
         rememberCurrentSettings()
         window?.makeFirstResponder(self)
     }
@@ -1206,7 +1211,7 @@ final class ScreenshotSelectionSurfaceView: NSView {
         activeTool = activeTool == kind ? nil : kind
         needsDisplay = true
         syncToolbar()
-        refreshSelectionCursor()
+        applyCursorNow()
     }
 
     /// 「问AI」按钮：展开 / 收起二级动作条（提取文字 / 要点提炼 / 翻译）
@@ -1635,7 +1640,7 @@ final class ScreenshotSelectionSurfaceView: NSView {
                 activeTool = nil
                 syncToolbar()
                 needsDisplay = true
-                refreshSelectionCursor()
+                applyCursorNow()
             } else if selection != nil {
                 selection = nil
                 annotations = []
@@ -1643,6 +1648,7 @@ final class ScreenshotSelectionSurfaceView: NSView {
                 redoStack = []
                 syncToolbar()
                 needsDisplay = true
+                applyCursorNow()
             } else {
                 owner?.cancel()
             }
@@ -2116,7 +2122,7 @@ final class ScreenshotSelectionSurfaceView: NSView {
     }
 
     private func assertCrosshairTick() {
-        guard cursorAssertTicksLeft > 0 else {
+        guard cursorAssertTicksLeft > 0, selection == nil else {
             stopCursorAssertion()
             return
         }
@@ -2153,34 +2159,83 @@ final class ScreenshotSelectionSurfaceView: NSView {
         panel.invalidateCursorRects(for: self)
     }
 
+    /// 画布光标的唯一来源（框选 / 拖拽 / 工具状态都在这里收口）：
+    /// 还没框选、正在框选、选中了编辑工具或正在画标注 → 十字；
+    /// 选区已定且没选工具 → 小手（拖动平移选区）；拖微调柄时保持对应方向的光标。
+    private var canvasCursor: NSCursor {
+        guard selection != nil else { return .crosshair }
+        switch dragMode {
+        case .drawing: return .crosshair
+        case .moving: return .pointingHand
+        case .resizing: return resizeCursor(for: resizeEdge)
+        case .none: break
+        }
+        if activeTool != nil || draft != nil { return .crosshair }
+        return .pointingHand
+    }
+
+    private func resizeCursor(for edge: ResizeEdge) -> NSCursor {
+        switch edge {
+        case .top, .bottom: return .resizeUpDown
+        case .left, .right: return .resizeLeftRight
+        case .none: return .pointingHand
+        case .topLeft, .topRight, .bottomLeft, .bottomRight: return .crosshair
+        }
+    }
+
+    /// 选区 8 个微调柄的光标矩形；拖拽途中不提供（选区在动，手柄跟着跑会闪）。
+    private var handleCursorRects: [(rect: NSRect, cursor: NSCursor)] {
+        guard let sel = selection, dragMode == .none else { return [] }
+        return [
+            (handleRect(at: sel.origin), .crosshair),
+            (handleRect(at: CGPoint(x: sel.maxX, y: sel.minY)), .crosshair),
+            (handleRect(at: CGPoint(x: sel.minX, y: sel.maxY)), .crosshair),
+            (handleRect(at: CGPoint(x: sel.maxX, y: sel.maxY)), .crosshair),
+            (NSRect(x: sel.midX - handleSize, y: sel.minY - 4, width: handleSize * 2, height: 8), .resizeUpDown),
+            (NSRect(x: sel.midX - handleSize, y: sel.maxY - 4, width: handleSize * 2, height: 8), .resizeUpDown),
+            (NSRect(x: sel.minX - 4, y: sel.midY - handleSize, width: 8, height: handleSize * 2), .resizeLeftRight),
+            (NSRect(x: sel.maxX - 4, y: sel.midY - handleSize, width: 8, height: handleSize * 2), .resizeLeftRight),
+        ]
+    }
+
+    /// 浮层（功能条 / 参数条 / 问AI 二级条 / 识别结果）上用正常箭头。
+    private var overlayRects: [NSRect] {
+        var rects: [NSRect] = []
+        if !toolbar.isHidden { rects.append(toolbar.frame) }
+        if !optionsBar.isHidden { rects.append(optionsBar.frame) }
+        if !aiActionPanel.isHidden { rects.append(aiActionPanel.frame) }
+        if let panel = ocrPanel { rects.append(panel.frame) }
+        return rects
+    }
+
     override func resetCursorRects() {
-        if selection == nil {
-            addCursorRect(bounds, cursor: .crosshair)
-        } else {
-            // 功能条出现后：选区整体用小手；功能条/参数条上用正常箭头。
-            addCursorRect(bounds, cursor: .pointingHand)
-            if !toolbar.isHidden {
-                addCursorRect(toolbar.frame, cursor: .arrow)
-            }
-            if !optionsBar.isHidden {
-                addCursorRect(optionsBar.frame, cursor: .arrow)
-            }
+        addCursorRect(bounds, cursor: canvasCursor)
+        for rect in overlayRects {
+            addCursorRect(rect, cursor: .arrow)
         }
-        if let sel = selection {
-            let edges: [(ResizeEdge, NSRect, NSCursor)] = [
-                (.topLeft, handleRect(at: sel.origin), .crosshair),
-                (.topRight, handleRect(at: CGPoint(x: sel.maxX, y: sel.minY)), .crosshair),
-                (.bottomLeft, handleRect(at: CGPoint(x: sel.minX, y: sel.maxY)), .crosshair),
-                (.bottomRight, handleRect(at: CGPoint(x: sel.maxX, y: sel.maxY)), .crosshair),
-                (.top, NSRect(x: sel.midX - handleSize, y: sel.minY - 4, width: handleSize * 2, height: 8), .resizeUpDown),
-                (.bottom, NSRect(x: sel.midX - handleSize, y: sel.maxY - 4, width: handleSize * 2, height: 8), .resizeUpDown),
-                (.left, NSRect(x: sel.minX - 4, y: sel.midY - handleSize, width: 8, height: handleSize * 2), .resizeLeftRight),
-                (.right, NSRect(x: sel.maxX - 4, y: sel.midY - handleSize, width: 8, height: handleSize * 2), .resizeLeftRight),
-            ]
-            for (_, rect, cursor) in edges {
-                addCursorRect(rect, cursor: cursor)
-            }
+        for (rect, cursor) in handleCursorRects {
+            addCursorRect(rect, cursor: cursor)
         }
+    }
+
+    /// 状态变化（工具切换、按下 / 拖拽 / 松开、Esc）后立刻让光标跟上：
+    /// 光标矩形要等下一次鼠标事件才生效，所以鼠标就在本面板上时直接按新状态 set 一次。
+    private func applyCursorNow() {
+        guard let window else { return }
+        window.invalidateCursorRects(for: self)
+        let point = convert(window.mouseLocationOutsideOfEventStream, from: nil)
+        guard bounds.contains(point) else { return }
+        // 文字输入框自己管 I 形光标
+        if textField?.frame.contains(point) == true { return }
+        if overlayRects.contains(where: { $0.contains(point) }) {
+            NSCursor.arrow.set()
+            return
+        }
+        if let hit = handleCursorRects.first(where: { $0.rect.contains(point) }) {
+            hit.cursor.set()
+            return
+        }
+        canvasCursor.set()
     }
 
     private func handleRect(at point: CGPoint) -> NSRect {
