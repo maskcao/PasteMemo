@@ -22,7 +22,7 @@ private enum BackgroundCursorPermission {
         if !resolved {
             resolved = true
             if let handle = dlopen(nil, RTLD_LAZY),
-               let connSym = dlsym(handle, "_CGSDefaultConnection"),
+               let connSym = dlsym(handle, "CGSMainConnectionID") ?? dlsym(handle, "_CGSDefaultConnection"),
                let propSym = dlsym(handle, "CGSSetConnectionProperty") {
                 getConnFn = unsafeBitCast(connSym, to: DefaultConnectionFn.self)
                 setPropFn = unsafeBitCast(propSym, to: SetConnectionPropertyFn.self)
@@ -486,7 +486,7 @@ final class ScreenshotSelectionSurfaceView: NSView {
         let full = NSRect(origin: .zero, size: frame.size)
         addTrackingArea(NSTrackingArea(
             rect: full,
-            options: [.mouseMoved, .mouseEnteredAndExited, .activeAlways, .inVisibleRect],
+            options: [.mouseMoved, .mouseEnteredAndExited, .cursorUpdate, .activeAlways, .inVisibleRect],
             owner: self
         ))
         toolbar = SelectionToolbar(target: self, action: #selector(toolbarAction(_:)))
@@ -2183,10 +2183,10 @@ final class ScreenshotSelectionSurfaceView: NSView {
     }
 
     /// 画布光标的唯一来源（框选 / 拖拽 / 工具状态都在这里收口）：
-    /// 还没框选、正在框选、选中了编辑工具或正在画标注 → 十字；
-    /// 选区已定且没选工具 → 小手（拖动平移选区）；拖微调柄时保持对应方向的光标。
-    private var canvasCursor: NSCursor {
-        guard selection != nil else { return .crosshair }
+    /// 还没框选、正在框选、选区外重选、选中了编辑工具或正在画标注 → 十字；
+    /// 选区已定且在选区内没选工具 → 小手（拖动平移选区）；拖微调柄时保持对应方向的光标。
+    private func canvasCursor(at point: CGPoint? = nil) -> NSCursor {
+        guard let sel = selection else { return .crosshair }
         switch dragMode {
         case .drawing: return .crosshair
         case .moving: return .pointingHand
@@ -2194,6 +2194,7 @@ final class ScreenshotSelectionSurfaceView: NSView {
         case .none: break
         }
         if activeTool != nil || draft != nil { return .crosshair }
+        if let point, !sel.contains(point) { return .crosshair }
         return .pointingHand
     }
 
@@ -2232,7 +2233,12 @@ final class ScreenshotSelectionSurfaceView: NSView {
     }
 
     override func resetCursorRects() {
-        addCursorRect(bounds, cursor: canvasCursor)
+        if let sel = selection, dragMode == .none, activeTool == nil, draft == nil {
+            addCursorRect(bounds, cursor: .crosshair)
+            addCursorRect(sel, cursor: .pointingHand)
+        } else {
+            addCursorRect(bounds, cursor: canvasCursor())
+        }
         for rect in overlayRects {
             addCursorRect(rect, cursor: .arrow)
         }
@@ -2269,7 +2275,7 @@ final class ScreenshotSelectionSurfaceView: NSView {
             hit.cursor.set()
             return
         }
-        canvasCursor.set()
+        canvasCursor(at: point).set()
     }
 
     private func isTextInput(_ view: NSView) -> Bool {
