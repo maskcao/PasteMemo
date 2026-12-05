@@ -12,6 +12,11 @@ struct ScreenshotShapeTests {
 
     /// 形状下拉里的 9 项（菜单里从上到下的顺序）
     private static let menuTags = [601, 603, 602, 604, 605, 606, 607, 608, 609]
+    /// 每种形状在主工具条的形状按钮上该显示的图标（文件名去掉 ScreenshotToolbar 前缀和 .png 后缀）
+    private static let menuAssets: [(tag: Int, asset: String)] = [
+        (601, "ShapeRectangle"), (603, "ShapeRoundedRectangle"), (602, "ShapeEllipse"), (604, "ShapeTriangle"),
+        (605, "ShapePentagon"), (606, "ShapeHexagon"), (607, "ShapeStar"), (608, "ShapeSpeechBubble"), (609, "ShapeCallout"),
+    ]
     private static let toolbarAction = NSSelectorFromString("toolbarAction:")
 
     // MARK: - 映射
@@ -119,6 +124,51 @@ struct ScreenshotShapeTests {
         #expect(Self.shapeButtons(in: surface).allSatisfy { $0.selectedState })
     }
 
+    // MARK: - 形状按钮的悬停文字与图标
+
+    @Test("形状按钮的悬停文字固定是「形状」")
+    func shapeButtonTooltip() throws {
+        guard let surface = try makeSurface() else { return }
+        let button = try #require(Self.shapeButtons(in: surface).first, "找不到主工具条的形状按钮")
+        #expect(button.toolTip == L10n.tr("editor.tool.shape"))
+    }
+
+    @Test("形状按钮的图标跟着所选形状，收起工具后也不变", arguments: menuAssets)
+    func shapeIconFollowsSelection(tag: Int, asset: String) throws {
+        guard let surface = try makeSurface() else { return }
+        guard let toolbar = Self.toolbar(in: surface) else { return }
+        selectShape(tag, on: surface)
+        #expect(toolbar.currentShapeAsset == asset)
+        if let shapeButton = Self.shapeButtons(in: surface).first {
+            surface.perform(Self.toolbarAction, with: shapeButton)   // 收起工具
+            #expect(toolbar.currentShapeAsset == asset, "收起工具后图标不该变")
+        }
+    }
+
+    @Test("刚创建时形状按钮显示的就是上次选的形状的图标")
+    func shapeIconOnCreation() throws {
+        guard let surface = try makeSurface() else { return }
+        guard let toolbar = Self.toolbar(in: surface) else { return }
+        let remembered = ScreenshotAnnotation.Kind.shape(
+            settingsIndex: ScreenshotAnnotationSettings.load().shapeKind
+        )
+        #expect(toolbar.currentShapeAsset == SelectionToolbar.assetName(for: remembered))
+    }
+
+    @Test("每种形状的图标文件都在，且是 38x38 带透明的线稿图", arguments: menuAssets)
+    func shapeIconFilesExist(tag: Int, asset: String) throws {
+        // Tests/ → 仓库根 → Sources/Resources/ScreenshotToolbar（定位方式同 LocalizationFilesTests）
+        let file = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .appendingPathComponent("Sources/Resources/ScreenshotToolbar/ScreenshotToolbar\(asset).png")
+        let image = try #require(NSImage(contentsOf: file), "缺图标文件：\(asset)")
+        let rep = try #require(image.tiffRepresentation.flatMap { NSBitmapImageRep(data: $0) })
+        #expect(rep.pixelsWide == 38)
+        #expect(rep.pixelsHigh == 38)
+        #expect(rep.hasAlpha)
+    }
+
     // MARK: - 辅助
 
     /// 造一块选区面（不在窗口里，够驱动 toolbarAction）。无头环境（CI runner）没有屏幕
@@ -150,5 +200,9 @@ struct ScreenshotShapeTests {
     /// 主工具条上的形状按钮（tag 1）
     private static func shapeButtons(in surface: NSView) -> [ToolbarButton] {
         allSubviews(of: surface).compactMap { $0 as? ToolbarButton }.filter { $0.tag == 1 }
+    }
+
+    private static func toolbar(in surface: NSView) -> SelectionToolbar? {
+        allSubviews(of: surface).compactMap { $0 as? SelectionToolbar }.first
     }
 }

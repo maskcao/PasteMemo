@@ -499,6 +499,9 @@ final class ScreenshotSelectionSurfaceView: NSView {
         aiActionPanel.isHidden = true
         addSubview(aiActionPanel)
         applyRememberedSettings()
+        // 按记住的形状先同步一次：形状按钮的图标从创建起就等于所选形状，
+        // 不依赖工具条首次显示前有没有人调过 syncToolbar
+        syncToolbar()
     }
 
     required init?(coder: NSCoder) { fatalError("not used") }
@@ -642,6 +645,7 @@ final class ScreenshotSelectionSurfaceView: NSView {
         }
         toolbar.update(
             tool: activeTool,
+            shape: shapeKind,
             canUndo: !undoStack.isEmpty,
             canRedo: !redoStack.isEmpty,
             hasSelection: selection != nil
@@ -2886,7 +2890,8 @@ final class SelectionToolbar: NSVisualEffectView {
     private var qrButton: ToolbarButton!
     private var pinButton: ToolbarButton!
     private var shapeButton: ToolbarButton!
-    private var currentShapeAsset = "Shape"
+    /// 形状按钮当前显示的图标名（测试用：只读）
+    private(set) var currentShapeAsset = "Shape"
     private var modeScreenshotButton: ToolbarButton!
     private var startLongButton: ToolbarButton!
     private let chromeTintView = NSView()
@@ -2959,7 +2964,8 @@ final class SelectionToolbar: NSVisualEffectView {
         // | 文字识别 | 撤销 / 重做 / 保存 / 钉图 / 复制 / 关闭 / 完成
         _ = add(15, .symbol("sparkles"), L10n.tr("editor.tool.askAI"))
         stack.addArrangedSubview(Self.divider())
-        shapeButton = add(1, .asset("Shape"), L10n.tr("editor.tool.rectangle"))
+        // 形状按钮：悬停文字固定是「形状」，图标跟着当前选中的形状变（见 update(tool:shape:…)）
+        shapeButton = add(1, .asset("Shape"), L10n.tr("editor.tool.shape"))
         _ = add(3, .asset("Arrow"), L10n.tr("editor.tool.arrow"))
         _ = add(6, .asset("Text"), L10n.tr("editor.tool.text"))
         _ = add(4, .asset("Brush"), L10n.tr("editor.tool.pen"))
@@ -3011,7 +3017,15 @@ final class SelectionToolbar: NSVisualEffectView {
         return line
     }
 
-    func update(tool: ScreenshotAnnotation.Kind?, canUndo: Bool, canRedo: Bool, hasSelection: Bool) {
+    /// tool = 当前工具（nil = 没选）；shape = 当前选中的形状。
+    /// 形状按钮的图标始终跟着 shape——没选工具时也显示上次选的形状，不退回通用图标。
+    func update(
+        tool: ScreenshotAnnotation.Kind?,
+        shape: ScreenshotAnnotation.Kind,
+        canUndo: Bool,
+        canRedo: Bool,
+        hasSelection: Bool
+    ) {
         let activeTag = Self.tag(for: tool) ?? 0
         for (tag, button) in toolButtons {
             let isAction = (301...306).contains(tag) || tag == 12 || tag == 15 || tag == 20
@@ -3028,17 +3042,23 @@ final class SelectionToolbar: NSVisualEffectView {
         qrButton.isEnabled = hasSelection
         startLongButton.isEnabled = hasSelection
         pinButton.isEnabled = hasSelection
-        switch tool {
-        case .rectangle: setShapeAsset("ShapeRectangle")
-        case .roundedRect: setShapeAsset("ShapeRoundedRectangle")
-        case .ellipse: setShapeAsset("ShapeEllipse")
-        case .triangle: setShapeAsset("ShapeTriangle")
-        case .pentagon: setShapeAsset("ShapePentagon")
-        case .hexagon: setShapeAsset("ShapeHexagon")
-        case .star: setShapeAsset("ShapeStar")
-        case .speechBubble: setShapeAsset("ShapeSpeechBubble")
-        case .callout: setShapeAsset("Callout")
-        default: break
+        setShapeAsset(Self.assetName(for: shape))
+    }
+
+    /// 形状按钮的图标：每种形状一张轮廓线稿。
+    /// 标注气泡那张（ShapeCallout）是照其余图标的规格本地画的——FloGravity 的图标集里没有它，
+    /// 原先借用的 Callout 其实是序号工具的「①」。
+    static func assetName(for shape: ScreenshotAnnotation.Kind) -> String {
+        switch shape {
+        case .roundedRect: return "ShapeRoundedRectangle"
+        case .ellipse: return "ShapeEllipse"
+        case .triangle: return "ShapeTriangle"
+        case .pentagon: return "ShapePentagon"
+        case .hexagon: return "ShapeHexagon"
+        case .star: return "ShapeStar"
+        case .speechBubble: return "ShapeSpeechBubble"
+        case .callout: return "ShapeCallout"
+        default: return "ShapeRectangle"
         }
     }
 
