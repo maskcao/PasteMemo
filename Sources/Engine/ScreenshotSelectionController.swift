@@ -387,8 +387,6 @@ final class ScreenshotSelectionSurfaceView: NSView {
     private var weightIndex = 1
     /// 二级面板的可调参数：线宽倍率 / 荧光笔透明度 / 马赛克透明度 / 箭头样式 / 马赛克形状 / 字号
     private var strokeScale: CGFloat = 1.8
-    /// 线宽预设：0 小 / 1 中 / 2 大 / 3 跟随主题（对应 0.9 / 1.8 / 2.8 / 1.8）
-    private var widthPreset = 1
     private var highlighterOpacity: CGFloat = 0.5
     private var mosaicOpacity: CGFloat = 1.0
     private var arrowStyle = 1
@@ -511,7 +509,6 @@ final class ScreenshotSelectionSurfaceView: NSView {
         colorIndex = annotationSettings.colorIndex
         weightIndex = annotationSettings.weightIndex
         shapeKind = annotationSettings.shapeKind == 0 ? .rectangle : .ellipse
-        widthPreset = annotationSettings.widthPreset
         strokeScale = annotationSettings.strokeScale
         highlighterOpacity = annotationSettings.highlighterOpacity
         mosaicOpacity = annotationSettings.mosaicOpacity
@@ -540,7 +537,6 @@ final class ScreenshotSelectionSurfaceView: NSView {
         settings.colorIndex = colorIndex
         settings.weightIndex = weightIndex
         settings.shapeKind = shapeKind == .ellipse ? 1 : 0
-        settings.widthPreset = widthPreset
         settings.strokeScale = Double(strokeScale)
         settings.highlighterOpacity = Double(highlighterOpacity)
         settings.mosaicOpacity = Double(mosaicOpacity)
@@ -651,7 +647,6 @@ final class ScreenshotSelectionSurfaceView: NSView {
             shapeKind: shapeKind,
             colorIndex: colorIndex,
             strokeScale: strokeScale,
-            widthPreset: widthPreset,
             opacity: highlighterOpacity,
             mosaicOpacity: mosaicOpacity,
             arrowStyle: arrowStyle,
@@ -1200,9 +1195,6 @@ final class ScreenshotSelectionSurfaceView: NSView {
         case 13: recognizeQRCode()
         case 12: startLongCapture()
         case 10: pinSelection()
-        case 511...513:
-            widthPreset = control.tag - 511
-            strokeScale = [0.9, 1.8, 2.8][widthPreset]
         case 521...523:
             // 序号大小：小 / 中 / 大（影响 badgeScales 档位）
             weightIndex = control.tag - 521
@@ -3081,10 +3073,11 @@ final class SelectionOptionsBar: NSVisualEffectView {
     private var opacityValueLabel: NSTextField?
     private var sizeButton: PopupSizeButton?
     private var shapeButton: PopupShapeButton?
-    private var widthButtons: [Int: ToolbarButton] = [:]
+    private var widthSlider: NSSlider?
+    private var widthSmallDot: NSView?
+    private var widthLargeDot: NSView?
     private var boldButtons: [Int: ToolbarButton] = [:]
     private var alignButtons: [Int: ToolbarButton] = [:]
-    private var previewDot: NSView?
     private weak var sizeChip: NSView?
     private let chromeTintView = NSView()
 
@@ -3153,7 +3146,6 @@ final class SelectionOptionsBar: NSVisualEffectView {
         shapeKind: ScreenshotAnnotation.Kind,
         colorIndex: Int,
         strokeScale: CGFloat,
-        widthPreset: Int,
         opacity: CGFloat,
         mosaicOpacity: CGFloat,
         arrowStyle: Int,
@@ -3167,12 +3159,12 @@ final class SelectionOptionsBar: NSVisualEffectView {
         }
         let activeOpacity = tool == .mosaic ? mosaicOpacity : opacity
         if configuredTool != tool {
-            rebuild(for: tool, shapeKind: shapeKind, widthPreset: widthPreset, strokeScale: strokeScale, opacity: activeOpacity, arrowStyle: arrowStyle, mosaicStyle: mosaicStyle, fontSize: fontSize, weightIndex: weightIndex)
+            rebuild(for: tool, shapeKind: shapeKind, strokeScale: strokeScale, opacity: activeOpacity, arrowStyle: arrowStyle, mosaicStyle: mosaicStyle, fontSize: fontSize, weightIndex: weightIndex)
             configuredTool = tool
         }
         shapeButton?.titleText = PopupShapeButton.shapeTitle(shapeKind)
         shapeButton?.currentKind = shapeKind
-        for (index, button) in widthButtons { button.selectedState = index == widthPreset }
+        widthSlider?.doubleValue = min(max((strokeScale - 0.8) / 2.2, 0), 1)
         for (index, button) in badgeSizeButtons { button.selectedState = index == weightIndex }
         opacitySlider?.doubleValue = Double(activeOpacity)
         opacityValueLabel?.stringValue = "\(Int(round(activeOpacity * 100))) %"
@@ -3183,7 +3175,8 @@ final class SelectionOptionsBar: NSVisualEffectView {
             for (_, button) in boldButtons { button.selectedState = surface.textBold }
             for (index, button) in alignButtons { button.selectedState = index == surface.textAlign }
         }
-        previewDot?.layer?.backgroundColor = ScreenshotSelectionSurfaceView.paletteColor(colorIndex).cgColor
+        widthSmallDot?.layer?.backgroundColor = ScreenshotSelectionSurfaceView.paletteColor(colorIndex).cgColor
+        widthLargeDot?.layer?.backgroundColor = ScreenshotSelectionSurfaceView.paletteColor(colorIndex).cgColor
         sizeButton?.titleText = "\(Int(fontSize))"
     }
 
@@ -3195,7 +3188,6 @@ final class SelectionOptionsBar: NSVisualEffectView {
     private func rebuild(
         for tool: ScreenshotAnnotation.Kind,
         shapeKind: ScreenshotAnnotation.Kind,
-        widthPreset: Int,
         strokeScale: CGFloat,
         opacity: CGFloat,
         arrowStyle: Int,
@@ -3211,24 +3203,25 @@ final class SelectionOptionsBar: NSVisualEffectView {
         arrowButtons.removeAll()
         mosaicButtons.removeAll()
         badgeSizeButtons.removeAll()
-        widthButtons.removeAll()
+        widthSlider = nil
+        widthSmallDot = nil
+        widthLargeDot = nil
         boldButtons.removeAll()
         alignButtons.removeAll()
         opacitySlider = nil
         opacityValueLabel = nil
         sizeButton = nil
         shapeButton = nil
-        previewDot = nil
 
         switch tool {
         case .rectangle, .roundedRect, .ellipse, .triangle, .pentagon, .hexagon, .star, .speechBubble, .callout:
             addShapeControl(kind: shapeKind)
             addDivider()
-            addWidthControl(preset: widthPreset)
+            addWidthControl(strokeScale: strokeScale)
             addDivider()
             addColors()
         case .pen:
-            addWidthControl(preset: widthPreset)
+            addWidthControl(strokeScale: strokeScale)
             addDivider()
             addColors()
         case .arrow:
@@ -3240,7 +3233,7 @@ final class SelectionOptionsBar: NSVisualEffectView {
                 stack.addArrangedSubview(button)
             }
             addDivider()
-            addWidthControl(preset: widthPreset)
+            addWidthControl(strokeScale: strokeScale)
             addDivider()
             addColors()
         case .highlighter:
@@ -3328,25 +3321,25 @@ final class SelectionOptionsBar: NSVisualEffectView {
         stack.addArrangedSubview(button)
     }
 
-    private func addWidthControl(preset: Int) {
-        // 对齐浮引：粗细只有 小/中/大 三档（"跟随主题"是钉图属性，不进截图面板）
-        let titles = [
-            L10n.tr("editor.size.small"),
-            L10n.tr("editor.size.medium"),
-            L10n.tr("editor.size.large"),
-        ]
-        for (index, title) in titles.enumerated() {
-            let textWidth = (title as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: 11.5, weight: .medium)]).width
-            let button = ToolbarButton(look: .chip(title), tooltip: "", target: target, action: action)
-            button.tag = 511 + index
-            button.size = NSSize(width: ceil(textWidth) + 16, height: 26)
-            button.selectedState = index == preset
-            widthButtons[index] = button
-            stack.addArrangedSubview(button)
-        }
-        let preview = Self.dot(size: 16, color: ScreenshotSelectionSurfaceView.paletteColor(0))
-        previewDot = preview
-        stack.addArrangedSubview(preview)
+    private func addWidthControl(strokeScale: CGFloat) {
+        // 对齐浮引：粗细用 细→粗 滑杆（两端细/粗圆点示意），拖到任意位置直接改线宽
+        let small = Self.dot(size: 4, color: ScreenshotSelectionSurfaceView.paletteColor(0))
+        widthSmallDot = small
+        stack.addArrangedSubview(small)
+        let slider = NSSlider(
+            value: min(max((strokeScale - 0.8) / 2.2, 0), 1),
+            minValue: 0, maxValue: 1, target: target, action: action
+        )
+        slider.tag = 501
+        slider.controlSize = .small
+        slider.isContinuous = true
+        slider.translatesAutoresizingMaskIntoConstraints = false
+        slider.widthAnchor.constraint(equalToConstant: 64).isActive = true
+        widthSlider = slider
+        stack.addArrangedSubview(slider)
+        let large = Self.dot(size: 10, color: ScreenshotSelectionSurfaceView.paletteColor(0))
+        widthLargeDot = large
+        stack.addArrangedSubview(large)
     }
 
     /// 序号大小：对齐粗细面板的「小/中/大」胶囊按钮（tag 521-523 → weightIndex）。
