@@ -387,6 +387,8 @@ final class ScreenshotSelectionSurfaceView: NSView {
     private var weightIndex = 1
     /// 二级面板的可调参数：线宽倍率 / 荧光笔透明度 / 马赛克透明度 / 箭头样式 / 马赛克形状 / 字号
     private var strokeScale: CGFloat = 1.8
+    /// 序号大小倍率（工具条滑杆连续取值，范围见 AnnotationStyle.badgeScaleRange）
+    private var badgeScale: CGFloat = AnnotationStyle.defaultBadgeScale
     private var highlighterOpacity: CGFloat = 0.5
     private var mosaicOpacity: CGFloat = 1.0
     private var arrowStyle = 1
@@ -510,6 +512,7 @@ final class ScreenshotSelectionSurfaceView: NSView {
         weightIndex = annotationSettings.weightIndex
         shapeKind = annotationSettings.shapeKind == 0 ? .rectangle : .ellipse
         strokeScale = annotationSettings.strokeScale
+        badgeScale = CGFloat(annotationSettings.badgeScale ?? Double(AnnotationStyle.defaultBadgeScale))
         highlighterOpacity = annotationSettings.highlighterOpacity
         mosaicOpacity = annotationSettings.mosaicOpacity
         arrowStyle = annotationSettings.arrowStyle
@@ -538,6 +541,7 @@ final class ScreenshotSelectionSurfaceView: NSView {
         settings.weightIndex = weightIndex
         settings.shapeKind = shapeKind == .ellipse ? 1 : 0
         settings.strokeScale = Double(strokeScale)
+        settings.badgeScale = Double(badgeScale)
         settings.highlighterOpacity = Double(highlighterOpacity)
         settings.mosaicOpacity = Double(mosaicOpacity)
         settings.arrowStyle = arrowStyle
@@ -652,7 +656,7 @@ final class ScreenshotSelectionSurfaceView: NSView {
             arrowStyle: arrowStyle,
             mosaicStyle: mosaicStyle,
             fontSize: fontSize,
-            weightIndex: weightIndex
+            badgeScale: badgeScale
         )
         needsLayout = true
     }
@@ -929,6 +933,7 @@ final class ScreenshotSelectionSurfaceView: NSView {
         case .stepBadge:
             pushUndo()
             var badge = ScreenshotAnnotation(kind: .stepBadge, colorIndex: colorIndex, weightIndex: weightIndex, start: point, end: point)
+            badge.badgeScale = badgeScale
             badge.text = "\(annotations.filter { $0.kind == .stepBadge }.count + 1)"
             annotations.append(badge)
             needsDisplay = true
@@ -1126,6 +1131,9 @@ final class ScreenshotSelectionSurfaceView: NSView {
             switch control.tag {
             case 501:
                 strokeScale = 0.8 + CGFloat(slider.doubleValue) * 2.2
+            case 504:
+                let range = AnnotationStyle.badgeScaleRange
+                badgeScale = range.lowerBound + CGFloat(slider.doubleValue) * (range.upperBound - range.lowerBound)
             case 502:
                 if activeTool == .mosaic { mosaicOpacity = CGFloat(slider.doubleValue) } else {
                     highlighterOpacity = CGFloat(slider.doubleValue)
@@ -1195,9 +1203,6 @@ final class ScreenshotSelectionSurfaceView: NSView {
         case 13: recognizeQRCode()
         case 12: startLongCapture()
         case 10: pinSelection()
-        case 521...523:
-            // 序号大小：小 / 中 / 大（影响 badgeScales 档位）
-            weightIndex = control.tag - 521
         case 101...107:
             colorIndex = control.tag - 101
             needsDisplay = true
@@ -2580,7 +2585,8 @@ final class ScreenshotSelectionSurfaceView: NSView {
             NSGraphicsContext.restoreGraphicsState()
 
         case .stepBadge:
-            let radius = AnnotationStyle.badgeRadius(imageWidth: imageWidth) * AnnotationStyle.badgeScales[a.weightIndex]
+            let radius = AnnotationStyle.badgeRadius(imageWidth: imageWidth)
+                * AnnotationStyle.badgeScale(weightIndex: a.weightIndex, badgeScale: a.badgeScale)
             let circle = NSRect(x: a.start.x - radius, y: a.start.y - radius, width: radius * 2, height: radius * 2)
             color.setFill()
             NSBezierPath(ovalIn: circle).fill()
@@ -3068,7 +3074,9 @@ final class SelectionOptionsBar: NSVisualEffectView {
     private var colorButtons: [Int: ToolbarButton] = [:]
     private var arrowButtons: [Int: ToolbarButton] = [:]
     private var mosaicButtons: [Int: ToolbarButton] = [:]
-    private var badgeSizeButtons: [Int: ToolbarButton] = [:]
+    private var badgeSizeSlider: NSSlider?
+    private var badgeSmallDot: NSView?
+    private var badgeLargeDot: NSView?
     private var opacitySlider: NSSlider?
     private var opacityValueLabel: NSTextField?
     private var sizeButton: PopupSizeButton?
@@ -3151,7 +3159,7 @@ final class SelectionOptionsBar: NSVisualEffectView {
         arrowStyle: Int,
         mosaicStyle: Int,
         fontSize: CGFloat,
-        weightIndex: Int
+        badgeScale: CGFloat
     ) {
         guard let tool else {
             configuredTool = nil
@@ -3159,13 +3167,13 @@ final class SelectionOptionsBar: NSVisualEffectView {
         }
         let activeOpacity = tool == .mosaic ? mosaicOpacity : opacity
         if configuredTool != tool {
-            rebuild(for: tool, shapeKind: shapeKind, strokeScale: strokeScale, opacity: activeOpacity, arrowStyle: arrowStyle, mosaicStyle: mosaicStyle, fontSize: fontSize, weightIndex: weightIndex)
+            rebuild(for: tool, shapeKind: shapeKind, strokeScale: strokeScale, opacity: activeOpacity, arrowStyle: arrowStyle, mosaicStyle: mosaicStyle, fontSize: fontSize, badgeScale: badgeScale)
             configuredTool = tool
         }
         shapeButton?.titleText = PopupShapeButton.shapeTitle(shapeKind)
         shapeButton?.currentKind = shapeKind
         widthSlider?.doubleValue = min(max((strokeScale - 0.8) / 2.2, 0), 1)
-        for (index, button) in badgeSizeButtons { button.selectedState = index == weightIndex }
+        badgeSizeSlider?.doubleValue = Self.badgeSliderValue(for: badgeScale)
         opacitySlider?.doubleValue = Double(activeOpacity)
         opacityValueLabel?.stringValue = "\(Int(round(activeOpacity * 100))) %"
         for (index, button) in colorButtons { button.selectedState = index == colorIndex }
@@ -3177,6 +3185,8 @@ final class SelectionOptionsBar: NSVisualEffectView {
         }
         widthSmallDot?.layer?.backgroundColor = ScreenshotSelectionSurfaceView.paletteColor(colorIndex).cgColor
         widthLargeDot?.layer?.backgroundColor = ScreenshotSelectionSurfaceView.paletteColor(colorIndex).cgColor
+        badgeSmallDot?.layer?.backgroundColor = ScreenshotSelectionSurfaceView.paletteColor(colorIndex).cgColor
+        badgeLargeDot?.layer?.backgroundColor = ScreenshotSelectionSurfaceView.paletteColor(colorIndex).cgColor
         sizeButton?.titleText = "\(Int(fontSize))"
     }
 
@@ -3193,7 +3203,7 @@ final class SelectionOptionsBar: NSVisualEffectView {
         arrowStyle: Int,
         mosaicStyle: Int,
         fontSize: CGFloat,
-        weightIndex: Int
+        badgeScale: CGFloat
     ) {
         stack.arrangedSubviews.forEach { view in
             stack.removeArrangedSubview(view)
@@ -3202,7 +3212,9 @@ final class SelectionOptionsBar: NSVisualEffectView {
         colorButtons.removeAll()
         arrowButtons.removeAll()
         mosaicButtons.removeAll()
-        badgeSizeButtons.removeAll()
+        badgeSizeSlider = nil
+        badgeSmallDot = nil
+        badgeLargeDot = nil
         widthSlider = nil
         widthSmallDot = nil
         widthLargeDot = nil
@@ -3276,8 +3288,8 @@ final class SelectionOptionsBar: NSVisualEffectView {
             addDivider()
             addColors()
         case .stepBadge:
-            // 序号：大小（小/中/大）| 色板
-            addBadgeSizeControl(preset: weightIndex)
+            // 序号：大小（小→大 滑杆）| 色板
+            addBadgeSizeControl(badgeScale: badgeScale)
             addDivider()
             addColors()
         }
@@ -3342,22 +3354,31 @@ final class SelectionOptionsBar: NSVisualEffectView {
         stack.addArrangedSubview(large)
     }
 
-    /// 序号大小：对齐粗细面板的「小/中/大」胶囊按钮（tag 521-523 → weightIndex）。
-    private func addBadgeSizeControl(preset: Int) {
-        let titles = [
-            L10n.tr("editor.size.small"),
-            L10n.tr("editor.size.medium"),
-            L10n.tr("editor.size.large"),
-        ]
-        for (index, title) in titles.enumerated() {
-            let textWidth = (title as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: 11.5, weight: .medium)]).width
-            let button = ToolbarButton(look: .chip(title), tooltip: "", target: target, action: action)
-            button.tag = 521 + index
-            button.size = NSSize(width: ceil(textWidth) + 16, height: 26)
-            button.selectedState = index == preset
-            badgeSizeButtons[index] = button
-            stack.addArrangedSubview(button)
-        }
+    /// 序号大小：对齐粗细面板的 小→大 滑杆（两端小/大圆点示意，tag 504），拖到任意位置直接改序号大小
+    private func addBadgeSizeControl(badgeScale: CGFloat) {
+        let small = Self.dot(size: 5, color: ScreenshotSelectionSurfaceView.paletteColor(0))
+        badgeSmallDot = small
+        stack.addArrangedSubview(small)
+        let slider = NSSlider(
+            value: Self.badgeSliderValue(for: badgeScale),
+            minValue: 0, maxValue: 1, target: target, action: action
+        )
+        slider.tag = 504
+        slider.controlSize = .small
+        slider.isContinuous = true
+        slider.translatesAutoresizingMaskIntoConstraints = false
+        slider.widthAnchor.constraint(equalToConstant: 64).isActive = true
+        badgeSizeSlider = slider
+        stack.addArrangedSubview(slider)
+        let large = Self.dot(size: 13, color: ScreenshotSelectionSurfaceView.paletteColor(0))
+        badgeLargeDot = large
+        stack.addArrangedSubview(large)
+    }
+
+    /// 序号大小倍率 → 滑杆位置（0…1）
+    private static func badgeSliderValue(for badgeScale: CGFloat) -> Double {
+        let range = AnnotationStyle.badgeScaleRange
+        return Double(min(max((badgeScale - range.lowerBound) / (range.upperBound - range.lowerBound), 0), 1))
     }
 
     private func addHighlightTextField() {

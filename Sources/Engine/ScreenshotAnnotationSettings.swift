@@ -18,8 +18,12 @@ struct ScreenshotAnnotationSettings: Codable, Equatable {
 
     /// 色板下标：0-6 命名色，7 自定义色
     var colorIndex = 0
-    /// 序号大小档位：0 小 / 1 中 / 2 大
+    /// 序号大小档位：0 小 / 1 中 / 2 大（老数据；新界面用下面的连续倍率）
     var weightIndex = 1
+    /// 序号大小倍率（工具条滑杆连续取值）。可选：老存档里没有这个键，而合成解码器
+    /// 不会用默认值兜底，缺键会让整份存档解码失败、其余样式一起回落默认值，
+    /// 所以用 nil 表示「没记过」，读的时候再按默认倍率算。
+    var badgeScale: Double?
     /// 形状：0 矩形 / 1 椭圆
     var shapeKind = 0
     /// 线宽档位：0 小 / 1 中 / 2 大
@@ -66,6 +70,12 @@ struct ScreenshotAnnotationSettings: Codable, Equatable {
     mutating func clamp() {
         colorIndex = min(max(colorIndex, 0), 7)
         weightIndex = min(max(weightIndex, 0), 2)
+        if let scale = badgeScale {
+            badgeScale = min(
+                max(scale, Double(AnnotationStyle.badgeScaleRange.lowerBound)),
+                Double(AnnotationStyle.badgeScaleRange.upperBound)
+            )
+        }
         shapeKind = min(max(shapeKind, 0), 1)
         widthPreset = min(max(widthPreset, 0), 2)
         strokeScale = min(max(strokeScale, 0.8), 3.0)

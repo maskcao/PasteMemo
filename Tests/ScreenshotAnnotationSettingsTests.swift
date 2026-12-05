@@ -24,6 +24,7 @@ struct ScreenshotAnnotationSettingsTests {
         var settings = ScreenshotAnnotationSettings()
         settings.colorIndex = 3
         settings.weightIndex = 2
+        settings.badgeScale = 1.25
         settings.shapeKind = 1
         settings.widthPreset = 2
         settings.strokeScale = 2.8
@@ -55,6 +56,7 @@ struct ScreenshotAnnotationSettingsTests {
         var settings = ScreenshotAnnotationSettings()
         settings.colorIndex = 99
         settings.weightIndex = -3
+        settings.badgeScale = 9
         settings.shapeKind = 7
         settings.widthPreset = 9
         settings.strokeScale = 99
@@ -71,6 +73,7 @@ struct ScreenshotAnnotationSettingsTests {
         let loaded = ScreenshotAnnotationSettings.load(from: defaults)
         #expect(loaded.colorIndex == 7)
         #expect(loaded.weightIndex == 0)
+        #expect(loaded.badgeScale == 1.4)
         #expect(loaded.shapeKind == 1)
         #expect(loaded.widthPreset == 2)
         #expect(loaded.strokeScale == 3.0)
@@ -82,6 +85,23 @@ struct ScreenshotAnnotationSettingsTests {
         #expect(loaded.textAlign == 2)
         #expect(loaded.editorColorIndex == 7)
         #expect(loaded.editorWeightIndex == 0)
+    }
+
+    @Test("老存档缺 badgeScale 键时其余样式照旧读回")
+    func legacyArchiveWithoutBadgeScale() throws {
+        let defaults = makeDefaults()
+        var settings = ScreenshotAnnotationSettings()
+        settings.colorIndex = 4
+        settings.strokeScale = 2.4
+        settings.badgeScale = 1.2
+        var json = try #require(JSONSerialization.jsonObject(with: try JSONEncoder().encode(settings)) as? [String: Any])
+        json.removeValue(forKey: "badgeScale")
+        defaults.set(try JSONSerialization.data(withJSONObject: json), forKey: ScreenshotAnnotationSettings.defaultsKey)
+
+        let loaded = ScreenshotAnnotationSettings.load(from: defaults)
+        #expect(loaded.colorIndex == 4)
+        #expect(loaded.strokeScale == 2.4)
+        #expect(loaded.badgeScale == nil)
     }
 
     @Test("自定义色越界也夹回 0-1")

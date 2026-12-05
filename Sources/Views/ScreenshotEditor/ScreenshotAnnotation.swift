@@ -19,6 +19,8 @@ struct ScreenshotAnnotation: Identifiable {
     var points: [CGPoint] = []
     /// 0 = 用 weightIndex 查表（老数据）；>0 = 连续线宽倍率（工具条滑杆）
     var strokeScale: CGFloat = 0
+    /// 0 = 用 weightIndex 查表（老数据）；>0 = 连续序号大小倍率（工具条滑杆）
+    var badgeScale: CGFloat = 0
     /// 0 = 老默认（荧光笔 0.35、马赛克 1）；>0 = 用户选的不透明度
     var opacity: CGFloat = 0
     /// 0 实心箭头、1 线框箭头（老默认）、2 直线
@@ -72,6 +74,14 @@ enum AnnotationStyle {
     static let textScales: [CGFloat] = [0.75, 1.0, 1.5]
     /// 序号大小三档（小/中/大）：档位差拉大，肉眼一眼可辨
     static let badgeScales: [CGFloat] = [0.7, 1.0, 1.4]
+    /// 序号大小滑杆的取值范围（倍率）：两端对齐原「小 / 大」两档，中间连续可调
+    static let badgeScaleRange: ClosedRange<CGFloat> = 0.7...1.4
+    /// 序号大小默认倍率（对齐原「中」档）
+    static let defaultBadgeScale: CGFloat = 1.0
+    /// 序号大小倍率：滑杆给的连续值优先，老数据（0）回落到三档查表
+    static func badgeScale(weightIndex: Int, badgeScale: CGFloat) -> CGFloat {
+        badgeScale > 0 ? badgeScale : badgeScales[min(max(weightIndex, 0), badgeScales.count - 1)]
+    }
 
     // 笔画/字号按图宽等比， retina 2x 截图上不至于细成一发丝
     static func baseStroke(imageWidth: CGFloat) -> CGFloat { max(3, imageWidth / 300) }
@@ -214,7 +224,8 @@ enum AnnotationRenderer {
             }
 
         case .stepBadge:
-            let radius = AnnotationStyle.badgeRadius(imageWidth: imageWidth) * AnnotationStyle.badgeScales[a.weightIndex]
+            let radius = AnnotationStyle.badgeRadius(imageWidth: imageWidth)
+                * AnnotationStyle.badgeScale(weightIndex: a.weightIndex, badgeScale: a.badgeScale)
             let circle = CGRect(x: a.start.x - radius, y: a.start.y - radius, width: radius * 2, height: radius * 2)
             context.fill(Path(ellipseIn: circle), with: .color(color))
             context.stroke(Path(ellipseIn: circle), with: .color(.white), lineWidth: max(2, stroke * 0.7))
