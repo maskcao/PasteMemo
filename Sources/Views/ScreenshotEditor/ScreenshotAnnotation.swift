@@ -58,6 +58,25 @@ struct ScreenshotAnnotation: Identifiable {
     }
 }
 
+extension ScreenshotAnnotation.Kind {
+    /// 形状类工具：二级面板里带「形状」下拉的那一组，主工具条的形状按钮对它们统一高亮/开关。
+    /// 数组顺序即标注设置存档里的编号——0 矩形 / 1 椭圆是老存档已有的取值，不能动，
+    /// 其余形状按加进下拉的顺序往后排。
+    static let shapeKinds: [ScreenshotAnnotation.Kind] = [
+        .rectangle, .ellipse, .roundedRect, .triangle, .pentagon, .hexagon, .star, .speechBubble, .callout,
+    ]
+
+    var isShape: Bool { Self.shapeKinds.contains(self) }
+
+    /// 本形状在标注设置存档里的编号；非形状类工具为 nil
+    var shapeSettingsIndex: Int? { Self.shapeKinds.firstIndex(of: self) }
+
+    /// 按存档编号取形状，越界回落矩形
+    static func shape(settingsIndex index: Int) -> ScreenshotAnnotation.Kind {
+        shapeKinds.indices.contains(index) ? shapeKinds[index] : .rectangle
+    }
+}
+
 enum AnnotationStyle {
     static let palette: [Color] = [
         Color(red: 1.00, green: 0.27, blue: 0.23),
@@ -86,7 +105,13 @@ enum AnnotationStyle {
     // 笔画/字号按图宽等比， retina 2x 截图上不至于细成一发丝
     static func baseStroke(imageWidth: CGFloat) -> CGFloat { max(3, imageWidth / 300) }
     static func fontSize(imageWidth: CGFloat) -> CGFloat { max(14, imageWidth / 30) }
-    static func badgeRadius(imageWidth: CGFloat) -> CGFloat { max(12, imageWidth / 50) }
+
+    /// 序号圆点的基准半径（pt）：滑杆 1.0× 时直径 24pt。固定尺寸、不按图宽等比——
+    //  旧式 max(12, 图宽/50) 里的「图宽」其实是屏幕 pt 宽，1512pt 宽的屏上直径 60pt
+    //  （比菜单栏还高一倍多），滑杆拉到最小也有 42pt，外接屏越宽序号越大。
+    static let badgeRadius: CGFloat = 12
+    /// 序号白边宽度：随圆点等比。圆点缩到 24pt 后，原先按线宽算出的 6pt+ 白边会把彩色圆心吃掉大半
+    static func badgeRingWidth(radius: CGFloat) -> CGFloat { max(1.5, radius * 0.18) }
 }
 
 /// 预览 Canvas 与 ImageRenderer 扁平化共用同一绘制入口，保证所见即所得。
@@ -224,11 +249,14 @@ enum AnnotationRenderer {
             }
 
         case .stepBadge:
-            let radius = AnnotationStyle.badgeRadius(imageWidth: imageWidth)
+            let radius = AnnotationStyle.badgeRadius
                 * AnnotationStyle.badgeScale(weightIndex: a.weightIndex, badgeScale: a.badgeScale)
             let circle = CGRect(x: a.start.x - radius, y: a.start.y - radius, width: radius * 2, height: radius * 2)
             context.fill(Path(ellipseIn: circle), with: .color(color))
-            context.stroke(Path(ellipseIn: circle), with: .color(.white), lineWidth: max(2, stroke * 0.7))
+            context.stroke(
+                Path(ellipseIn: circle), with: .color(.white),
+                lineWidth: AnnotationStyle.badgeRingWidth(radius: radius)
+            )
             let number = context.resolve(
                 Text(a.text)
                     .font(.system(size: radius * 1.05, weight: .bold))

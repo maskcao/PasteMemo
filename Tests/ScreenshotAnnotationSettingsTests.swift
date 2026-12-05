@@ -57,7 +57,7 @@ struct ScreenshotAnnotationSettingsTests {
         settings.colorIndex = 99
         settings.weightIndex = -3
         settings.badgeScale = 9
-        settings.shapeKind = 7
+        settings.shapeKind = 99
         settings.widthPreset = 9
         settings.strokeScale = 99
         settings.highlighterOpacity = 4
@@ -74,7 +74,7 @@ struct ScreenshotAnnotationSettingsTests {
         #expect(loaded.colorIndex == 7)
         #expect(loaded.weightIndex == 0)
         #expect(loaded.badgeScale == 1.4)
-        #expect(loaded.shapeKind == 1)
+        #expect(loaded.shapeKind == ScreenshotAnnotation.Kind.shapeKinds.count - 1)
         #expect(loaded.widthPreset == 2)
         #expect(loaded.strokeScale == 3.0)
         #expect(loaded.highlighterOpacity == 1)

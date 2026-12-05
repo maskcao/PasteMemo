@@ -24,7 +24,8 @@ struct ScreenshotAnnotationSettings: Codable, Equatable {
     /// 不会用默认值兜底，缺键会让整份存档解码失败、其余样式一起回落默认值，
     /// 所以用 nil 表示「没记过」，读的时候再按默认倍率算。
     var badgeScale: Double?
-    /// 形状：0 矩形 / 1 椭圆
+    /// 形状下拉当前选中的形状，编号见 ScreenshotAnnotation.Kind.shapeKinds
+    /// （0 矩形 / 1 椭圆是老存档已有的取值，其余形状后来才加进下拉）
     var shapeKind = 0
     /// 线宽档位：0 小 / 1 中 / 2 大
     var widthPreset = 1
@@ -76,7 +77,7 @@ struct ScreenshotAnnotationSettings: Codable, Equatable {
                 Double(AnnotationStyle.badgeScaleRange.upperBound)
             )
         }
-        shapeKind = min(max(shapeKind, 0), 1)
+        shapeKind = min(max(shapeKind, 0), ScreenshotAnnotation.Kind.shapeKinds.count - 1)
         widthPreset = min(max(widthPreset, 0), 2)
         strokeScale = min(max(strokeScale, 0.8), 3.0)
         highlighterOpacity = min(max(highlighterOpacity, 0), 1)

@@ -376,7 +376,7 @@ final class ScreenshotSelectionSurfaceView: NSView {
     /// 结果模式下的伴随面板（捕获完成后保留展示，直到复制/关闭）
     private var longCapturePanel: LongCaptureHUD?
 
-    /// 形状按钮记住上一次选的形状（矩形/椭圆），面板里的下拉也能改。
+    /// 形状按钮记住上一次选的形状，面板里的下拉也能改（全部 9 种形状都记）。
     private var shapeKind: ScreenshotAnnotation.Kind = .rectangle
     private var colorIndex = 0
     /// 文字标注加粗与对齐（0 左 / 1 中 / 2 右），浮引样式面板
@@ -510,7 +510,7 @@ final class ScreenshotSelectionSurfaceView: NSView {
         annotationSettings = ScreenshotAnnotationSettings.load()
         colorIndex = annotationSettings.colorIndex
         weightIndex = annotationSettings.weightIndex
-        shapeKind = annotationSettings.shapeKind == 0 ? .rectangle : .ellipse
+        shapeKind = .shape(settingsIndex: annotationSettings.shapeKind)
         strokeScale = annotationSettings.strokeScale
         badgeScale = CGFloat(annotationSettings.badgeScale ?? Double(AnnotationStyle.defaultBadgeScale))
         highlighterOpacity = annotationSettings.highlighterOpacity
@@ -539,7 +539,7 @@ final class ScreenshotSelectionSurfaceView: NSView {
         var settings = annotationSettings
         settings.colorIndex = colorIndex
         settings.weightIndex = weightIndex
-        settings.shapeKind = shapeKind == .ellipse ? 1 : 0
+        settings.shapeKind = shapeKind.shapeSettingsIndex ?? 0
         settings.strokeScale = Double(strokeScale)
         settings.badgeScale = Double(badgeScale)
         settings.highlighterOpacity = Double(highlighterOpacity)
@@ -1113,8 +1113,11 @@ final class ScreenshotSelectionSurfaceView: NSView {
             switch item.tag {
             case 5: toggleTool(.mosaic)
             case 8: toggleTool(.highlighter)
-            case 601: shapeKind = .rectangle; activeTool = .rectangle
-            case 602: shapeKind = .ellipse; activeTool = .ellipse
+            case 601...609:
+                // 形状下拉：选哪个就切到哪个。不走 toggleTool——重复选当前形状不该把工具收起
+                guard let kind = PopupShapeButton.shape(forMenuTag: item.tag) else { return }
+                shapeKind = kind
+                activeTool = kind
             default: return
             }
             needsDisplay = true
@@ -1164,21 +1167,14 @@ final class ScreenshotSelectionSurfaceView: NSView {
         case 15:
             toggleAIActionPanel()
         case 1:
-            if activeTool == .rectangle || activeTool == .ellipse {
+            // 形状按钮：任一形状工具开着就收起，否则打开上次选的形状
+            if let tool = activeTool, tool.isShape {
                 activeTool = nil
             } else {
                 activeTool = shapeKind
             }
         case 11:
             showMoreMenu(from: control)
-        case 2: toggleTool(.ellipse)
-        case 603: toggleTool(.roundedRect)
-        case 604: toggleTool(.triangle)
-        case 605: toggleTool(.pentagon)
-        case 606: toggleTool(.hexagon)
-        case 607: toggleTool(.star)
-        case 608: toggleTool(.speechBubble)
-        case 609: toggleTool(.callout)
         case 620...623:
             Self.constraintKey = ["free", "1:1", "4:3", "16:9"][control.tag - 620]
         case 630...633:
@@ -2585,14 +2581,14 @@ final class ScreenshotSelectionSurfaceView: NSView {
             NSGraphicsContext.restoreGraphicsState()
 
         case .stepBadge:
-            let radius = AnnotationStyle.badgeRadius(imageWidth: imageWidth)
+            let radius = AnnotationStyle.badgeRadius
                 * AnnotationStyle.badgeScale(weightIndex: a.weightIndex, badgeScale: a.badgeScale)
             let circle = NSRect(x: a.start.x - radius, y: a.start.y - radius, width: radius * 2, height: radius * 2)
             color.setFill()
             NSBezierPath(ovalIn: circle).fill()
             NSColor.white.setStroke()
             let ring = NSBezierPath(ovalIn: circle)
-            ring.lineWidth = max(2, stroke * 0.7)
+            ring.lineWidth = AnnotationStyle.badgeRingWidth(radius: radius)
             ring.stroke()
             let number = a.text.isEmpty ? "1" : a.text
             let attrs: [NSAttributedString.Key: Any] = [
@@ -3633,20 +3629,10 @@ final class PopupShapeButton: NSButton {
     init(current: ScreenshotAnnotation.Kind, target: AnyObject?, action: Selector) {
         currentKind = current
         let menu = NSMenu()
-        for (tag, key) in [
-            (601, "editor.tool.rectangle"),
-            (603, "editor.tool.roundedRect"),
-            (602, "editor.tool.ellipse"),
-            (604, "editor.tool.triangle"),
-            (605, "editor.tool.pentagon"),
-            (606, "editor.tool.hexagon"),
-            (607, "editor.tool.star"),
-            (608, "editor.tool.speechBubble"),
-            (609, "editor.tool.callout"),
-        ] {
-            let item = NSMenuItem(title: L10n.tr(key), action: action, keyEquivalent: "")
+        for entry in Self.menuShapes {
+            let item = NSMenuItem(title: L10n.tr(entry.key), action: action, keyEquivalent: "")
             item.target = target
-            item.tag = tag
+            item.tag = entry.tag
             menu.addItem(item)
         }
         shapeMenu = menu
@@ -3687,14 +3673,30 @@ final class PopupShapeButton: NSButton {
         }
     }
 
+    /// 形状下拉的菜单项（菜单里从上到下的顺序）。建菜单、算勾选态、处理选中
+    /// （toolbarAction 的 601...609）全走这一张表——tag 只在这里出现一次，
+    /// 不会再出现「菜单里有这一项、动作处理却没接」的形状。
+    private static let menuShapes: [(tag: Int, kind: ScreenshotAnnotation.Kind, key: String)] = [
+        (601, .rectangle, "editor.tool.rectangle"),
+        (603, .roundedRect, "editor.tool.roundedRect"),
+        (602, .ellipse, "editor.tool.ellipse"),
+        (604, .triangle, "editor.tool.triangle"),
+        (605, .pentagon, "editor.tool.pentagon"),
+        (606, .hexagon, "editor.tool.hexagon"),
+        (607, .star, "editor.tool.star"),
+        (608, .speechBubble, "editor.tool.speechBubble"),
+        (609, .callout, "editor.tool.callout"),
+    ]
+
+    /// 形状下拉菜单项的 tag → 形状；不是形状下拉的 tag 返回 nil
+    static func shape(forMenuTag tag: Int) -> ScreenshotAnnotation.Kind? {
+        menuShapes.first { $0.tag == tag }?.kind
+    }
+
     /// 弹出菜单前同步当前形状勾选态
     func syncMenuSelection(_ kind: ScreenshotAnnotation.Kind) {
-        let tagMap: [ScreenshotAnnotation.Kind: Int] = [
-            .rectangle: 601, .roundedRect: 603, .ellipse: 602, .triangle: 604,
-            .pentagon: 605, .hexagon: 606, .star: 607, .speechBubble: 608, .callout: 609,
-        ]
         for item in shapeMenu.items {
-            item.state = item.tag == tagMap[kind] ? .on : .off
+            item.state = Self.shape(forMenuTag: item.tag) == kind ? .on : .off
         }
     }
 
