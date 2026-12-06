@@ -1085,6 +1085,9 @@ struct ScreenshotSettingsPane: View {
                 Text(L10n.tr("settings.screenshot.ocr"))
             }
 
+            // 哪些功能摆在截图工具条上、哪些收进「更多」菜单
+            ScreenshotToolbarSettingsSection()
+
             Section {
                 Text(L10n.tr("settings.screenshot.hint"))
                     .font(.callout)

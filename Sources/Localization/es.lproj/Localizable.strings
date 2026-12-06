@@ -291,6 +291,9 @@
 "settings.screenshot.ocr" = "Extracción de texto";
 "settings.screenshot.ocr.local" = "OCR local";
 "settings.screenshot.ocr.ai" = "Modelo de IA";
+"settings.screenshot.toolbar" = "Funciones de la barra";
+"settings.screenshot.toolbar.place" = "Barra";
+"settings.screenshot.toolbar.hint" = "Elige qué funciones aparecen en la barra de la captura y cuáles se agrupan en el menú Más. Los cambios se aplican a la siguiente captura.";
 "editor.translate.ai.prompt" = "Traduce el siguiente texto a %1$@. Muestra solo la traducción, sin explicaciones. Si el texto ya está en %1$@, tradúcelo al chino.";
 "settings.showLinkURL" = "Mostrar URL en lugar del título para enlaces";
 "settings.webPreview" = "Vista previa web";

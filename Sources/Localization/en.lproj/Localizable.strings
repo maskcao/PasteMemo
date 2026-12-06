@@ -218,6 +218,9 @@
 "settings.screenshot.ocr" = "Text extraction";
 "settings.screenshot.ocr.local" = "Local OCR";
 "settings.screenshot.ocr.ai" = "AI model";
+"settings.screenshot.toolbar" = "Toolbar actions";
+"settings.screenshot.toolbar.place" = "Toolbar";
+"settings.screenshot.toolbar.hint" = "Choose which actions sit on the screenshot toolbar and which are folded into the More menu. Changes apply to the next capture.";
 "editor.translate.ai.prompt" = "Translate the following text into %1$@. Output only the translation, with no explanation. If the text is already in %1$@, translate it into Chinese.";
 "settings.showLinkURL" = "Show URL instead of page title for links";
 "settings.webPreview" = "Web preview";

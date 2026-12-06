@@ -291,6 +291,9 @@
 "settings.screenshot.ocr" = "Textextraktion";
 "settings.screenshot.ocr.local" = "Lokale OCR";
 "settings.screenshot.ocr.ai" = "KI-Modell";
+"settings.screenshot.toolbar" = "Werkzeugleisten-Funktionen";
+"settings.screenshot.toolbar.place" = "Werkzeugleiste";
+"settings.screenshot.toolbar.hint" = "Wähle, welche Funktionen direkt in der Screenshot-Werkzeugleiste stehen und welche im Menü „Mehr“ gesammelt werden. Änderungen gelten ab der nächsten Aufnahme.";
 "editor.translate.ai.prompt" = "Übersetzen Sie den folgenden Text in %1$@. Geben Sie nur die Übersetzung aus, ohne Erklärung. Falls der Text bereits in %1$@ ist, übersetzen Sie ihn ins Chinesische.";
 "settings.showLinkURL" = "URL statt Seitentitel für Links anzeigen";
 "settings.webPreview" = "Webvorschau";

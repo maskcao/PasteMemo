@@ -17,6 +17,8 @@ fi
 cd "$(dirname "$0")/.."
 FILES=(
   Sources/Engine/ScreenshotSelectionController.swift
+  Sources/Engine/ScreenshotToolbarLayout.swift
+  Sources/Views/Settings/ScreenshotToolbarSettingsSection.swift
   Sources/Views/ScreenshotEditor/ScreenshotAnnotation.swift
   Sources/Views/ScreenshotEditor/ScreenshotEditorViewModel.swift
   Sources/Views/ScreenshotEditor/ScreenshotEditorView.swift

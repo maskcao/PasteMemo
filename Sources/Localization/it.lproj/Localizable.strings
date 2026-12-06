@@ -208,6 +208,9 @@
 "settings.screenshot.ocr" = "Estrazione testo";
 "settings.screenshot.ocr.local" = "OCR locale";
 "settings.screenshot.ocr.ai" = "Modello IA";
+"settings.screenshot.toolbar" = "Funzioni della barra";
+"settings.screenshot.toolbar.place" = "Barra";
+"settings.screenshot.toolbar.hint" = "Scegli quali funzioni compaiono nella barra dello screenshot e quali sono raccolte nel menu Altro. Le modifiche si applicano alla prossima acquisizione.";
 "editor.translate.ai.prompt" = "Traduci il seguente testo in %1$@. Mostra solo la traduzione, senza spiegazioni. Se il testo è già in %1$@, traducilo in cinese.";
 "settings.showLinkURL" = "Mostra URL invece del titolo per i link";
 "settings.webPreview" = "Anteprima web";

@@ -207,6 +207,9 @@
 "settings.screenshot.ocr" = "提取文字";
 "settings.screenshot.ocr.local" = "本地 OCR";
 "settings.screenshot.ocr.ai" = "AI 大模型";
+"settings.screenshot.toolbar" = "工具列功能";
+"settings.screenshot.toolbar.place" = "工具列";
+"settings.screenshot.toolbar.hint" = "選擇哪些功能直接顯示在截圖工具列上，哪些收進「更多」選單。變更會在下次截圖時生效。";
 "editor.translate.ai.prompt" = "請將以下文本翻譯成%1$@，只輸出譯文，不要解釋；若文本已是%1$@，請翻譯成中文。";
 "settings.showLinkURL" = "連結顯示原始網址而非頁面標題";
 "settings.webPreview" = "網頁預覽";

@@ -208,6 +208,9 @@
 "settings.screenshot.ocr" = "Ekstraksi teks";
 "settings.screenshot.ocr.local" = "OCR lokal";
 "settings.screenshot.ocr.ai" = "Model AI";
+"settings.screenshot.toolbar" = "Fungsi bilah alat";
+"settings.screenshot.toolbar.place" = "Bilah alat";
+"settings.screenshot.toolbar.hint" = "Pilih fungsi yang tampil di bilah alat tangkapan layar dan yang dikumpulkan di menu Lainnya. Perubahan berlaku untuk tangkapan berikutnya.";
 "editor.translate.ai.prompt" = "Terjemahkan teks berikut ke %1$@. Tampilkan hanya terjemahannya, tanpa penjelasan. Jika teks sudah dalam %1$@, terjemahkan ke bahasa Mandarin.";
 "settings.showLinkURL" = "Tampilkan URL alih-alih judul halaman untuk tautan";
 "settings.webPreview" = "Pratinjau web";

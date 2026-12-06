@@ -378,6 +378,8 @@ final class ScreenshotSelectionSurfaceView: NSView {
 
     /// 形状按钮记住上一次选的形状，面板里的下拉也能改（全部 9 种形状都记）。
     private var shapeKind: ScreenshotAnnotation.Kind = .rectangle
+    /// 工具条布局：哪些功能摆在外面、哪些收进「更多」（用户在设置里定）
+    private let toolbarLayout: ScreenshotToolbarLayout
     private var colorIndex = 0
     /// 文字标注加粗与对齐（0 左 / 1 中 / 2 右），浮引样式面板
     var textBold = false
@@ -475,13 +477,15 @@ final class ScreenshotSelectionSurfaceView: NSView {
         pixelScale: CGFloat,
         screen: NSScreen,
         owner: ScreenshotSelectionController,
-        windows: [(rect: CGRect, area: CGFloat)]
+        windows: [(rect: CGRect, area: CGFloat)],
+        layout: ScreenshotToolbarLayout = .current
     ) {
         self.image = image
         self.pixelScale = pixelScale
         self.screen = screen
         self.owner = owner
         self.cachedWindows = windows
+        self.toolbarLayout = layout
         super.init(frame: frame)
         let full = NSRect(origin: .zero, size: frame.size)
         addTrackingArea(NSTrackingArea(
@@ -489,7 +493,7 @@ final class ScreenshotSelectionSurfaceView: NSView {
             options: [.mouseMoved, .mouseEnteredAndExited, .cursorUpdate, .activeAlways, .inVisibleRect],
             owner: self
         ))
-        toolbar = SelectionToolbar(target: self, action: #selector(toolbarAction(_:)))
+        toolbar = SelectionToolbar(target: self, action: #selector(toolbarAction(_:)), layout: layout)
         toolbar.isHidden = true
         addSubview(toolbar)
         optionsBar = SelectionOptionsBar(target: self, action: #selector(toolbarAction(_:)))
@@ -1397,17 +1401,44 @@ final class ScreenshotSelectionSurfaceView: NSView {
 
     /// FloGravity 的 More：折叠次要标注工具。
     private func showMoreMenu(from control: NSControl) {
+        makeMoreMenu().popUp(positioning: nil, at: NSPoint(x: 0, y: control.bounds.maxY + 4), in: control)
+    }
+
+    /// 「更多」菜单的内容：用户在设置里收进来的功能项（形状是子菜单）+ 选区比例 + 延时。
+    ///
+    /// 单独抽出来是为了能脱离 `popUp` 构造——菜单弹出是阻塞的，测试里没法直接调。
+    func makeMoreMenu() -> NSMenu {
         let menu = NSMenu()
-        let entries: [(Int, String, ScreenshotAnnotation.Kind)] = [
-            (5, "editor.tool.mosaic", .mosaic),
-            (8, "editor.tool.highlighter", .highlighter),
-        ]
-        for (tag, key, kind) in entries {
-            let item = NSMenuItem(title: L10n.tr(key), action: #selector(toolbarAction(_:)), keyEquivalent: "")
-            item.target = self
-            item.tag = tag
-            item.state = activeTool == kind ? .on : .off
-            menu.addItem(item)
+        for entry in toolbarLayout.moreItems {
+            switch entry {
+            case .shape:
+                // 形状在「更多」里时给一个子菜单，直接选形状（和二级面板里的形状下拉一致）
+                let shapeMenu = NSMenu()
+                for shape in PopupShapeButton.menuShapes {
+                    let item = NSMenuItem(title: L10n.tr(shape.key), action: #selector(toolbarAction(_:)), keyEquivalent: "")
+                    item.target = self
+                    item.tag = shape.tag
+                    item.state = shape.kind == shapeKind ? .on : .off
+                    shapeMenu.addItem(item)
+                }
+                let shapeItem = NSMenuItem(title: L10n.tr("editor.tool.shape"), action: nil, keyEquivalent: "")
+                shapeItem.submenu = shapeMenu
+                menu.addItem(shapeItem)
+            case .askAI:
+                let item = NSMenuItem(title: L10n.tr(entry.titleKey), action: #selector(toolbarAction(_:)), keyEquivalent: "")
+                item.target = self
+                item.tag = entry.toolbarTag
+                item.state = aiActionPanelVisible ? .on : .off
+                menu.addItem(item)
+            default:
+                let item = NSMenuItem(title: L10n.tr(entry.titleKey), action: #selector(toolbarAction(_:)), keyEquivalent: "")
+                item.target = self
+                item.tag = entry.toolbarTag
+                if let kind = entry.annotationKind {
+                    item.state = activeTool == kind ? .on : .off
+                }
+                menu.addItem(item)
+            }
         }
 
         // 选区比例约束（对齐 FloGravity CaptureSelectionConstraintPicker）
@@ -1437,7 +1468,7 @@ final class ScreenshotSelectionSurfaceView: NSView {
         delayItem.submenu = delayMenu
         menu.addItem(delayItem)
 
-        menu.popUp(positioning: nil, at: NSPoint(x: 0, y: control.bounds.maxY + 4), in: control)
+        return menu
     }
 
     @objc private func customColorPicked(_ sender: NSColorPanel) {
@@ -2885,15 +2916,16 @@ final class SelectionToolbar: NSVisualEffectView {
     private var redoButton: ToolbarButton!
     private var copyButton: ToolbarButton!
     private var saveButton: ToolbarButton!
-    private var ocrButton: ToolbarButton!
-    private var translateButton: ToolbarButton!
-    private var qrButton: ToolbarButton!
     private var pinButton: ToolbarButton!
-    private var shapeButton: ToolbarButton!
+    /// 下面这几个可能被用户收进「更多」菜单，工具条上就没有——用时可空
+    private var ocrButton: ToolbarButton?
+    private var translateButton: ToolbarButton?
+    private var qrButton: ToolbarButton?
+    private var shapeButton: ToolbarButton?
     /// 形状按钮当前显示的图标名（测试用：只读）
     private(set) var currentShapeAsset = "Shape"
     private var modeScreenshotButton: ToolbarButton!
-    private var startLongButton: ToolbarButton!
+    private var startLongButton: ToolbarButton?
     private let chromeTintView = NSView()
 
     /// 磨砂条叠加色：随系统深浅色自适应。
@@ -2905,7 +2937,7 @@ final class SelectionToolbar: NSVisualEffectView {
             : NSColor(white: 0.97, alpha: 0.5)
     }
 
-    init(target: AnyObject, action: Selector) {
+    init(target: AnyObject, action: Selector, layout: ScreenshotToolbarLayout = .current) {
         super.init(frame: .zero)
         material = .popover
         blendingMode = .withinWindow
@@ -2948,7 +2980,6 @@ final class SelectionToolbar: NSVisualEffectView {
             button.tag = tag
             button.size = NSSize(width: 31, height: 31)
             toolButtons[tag] = button
-            stack.addArrangedSubview(button)
             return button
         }
 
@@ -2956,35 +2987,75 @@ final class SelectionToolbar: NSVisualEffectView {
             add(tag, .symbol(symbol), tooltip)
         }
 
+        // 工具条按「段」搭：相邻的两个非空段之间才插分隔线，空段不占位置。
+        // 默认布局是 模式 | 问AI | 标注工具+更多 | 识别动作 | 右侧固定组。
+        var segments: [[ToolbarButton]] = []
+
         // 左侧截图模式入口
         modeScreenshotButton = add(20, .asset("Annotation"), L10n.tr("capture.mode.screenshot"))
-        stack.addArrangedSubview(Self.divider())
+        segments.append([modeScreenshotButton])
 
-        // 顺序：问AI / 形状 / 箭头 / 文字 / 画笔 / 序号 / 更多
-        // | 文字识别 | 撤销 / 重做 / 保存 / 钉图 / 复制 / 关闭 / 完成
-        _ = add(15, .symbol("sparkles"), L10n.tr("editor.tool.askAI"))
-        stack.addArrangedSubview(Self.divider())
-        // 形状按钮：悬停文字固定是「形状」，图标跟着当前选中的形状变（见 update(tool:shape:…)）
-        shapeButton = add(1, .asset("Shape"), L10n.tr("editor.tool.shape"))
-        _ = add(3, .asset("Arrow"), L10n.tr("editor.tool.arrow"))
-        _ = add(6, .asset("Text"), L10n.tr("editor.tool.text"))
-        _ = add(4, .asset("Brush"), L10n.tr("editor.tool.pen"))
-        _ = add(7, .asset("Callout"), L10n.tr("editor.tool.stepBadge"))
-        _ = add(11, .assetWithChevron("More"), L10n.tr("editor.more"))
-        stack.addArrangedSubview(Self.divider())
-        ocrButton = add(9, .asset("OCR"), L10n.tr("editor.tool.ocr"))
-        translateButton = add(14, .asset("Translate"), L10n.tr("editor.tool.translate"))
-        qrButton = add(13, .asset("QRCode"), L10n.tr("editor.tool.qr"))
-        startLongButton = add(12, .asset("LongCapture"), L10n.tr("capture.long.start"))
-        stack.addArrangedSubview(Self.divider())
+        // 问AI
+        let aiSegment = layout.toolbarItems(in: .ai).map {
+            add($0.toolbarTag, Self.look(for: $0), L10n.tr($0.titleKey))
+        }
+        segments.append(aiSegment)
 
+        // 标注工具 + 「更多」按钮（「更多」跟在工具后面，和原来一致）
+        var toolSegment: [ToolbarButton] = layout.toolbarItems(in: .tool).map {
+            add($0.toolbarTag, Self.look(for: $0), L10n.tr($0.titleKey))
+        }
+        toolSegment.append(add(11, .assetWithChevron("More"), L10n.tr("editor.more")))
+        segments.append(toolSegment)
+
+        // 识别 / 翻译一类的一次性动作
+        let actionSegment = layout.toolbarItems(in: .action).map {
+            add($0.toolbarTag, Self.look(for: $0), L10n.tr($0.titleKey))
+        }
+        segments.append(actionSegment)
+
+        // 右侧固定组（撤销 / 重做 / 保存 / 钉图 / 复制 / 关闭 / 完成）
         undoButton = add(301, .asset("Undo"), L10n.tr("editor.undo"))
         redoButton = add(306, .asset("Redo"), L10n.tr("editor.redo"))
         saveButton = add(303, .asset("Download"), L10n.tr("editor.saveToFile"))
         pinButton = add(10, .asset("Pin"), L10n.tr("editor.tool.pin"))
         copyButton = add(302, "square.and.arrow.up", L10n.tr("editor.copy"))
-        _ = add(304, .asset("Close"), L10n.tr("action.cancel"))
-        _ = add(305, .asset("Complete"), L10n.tr("action.confirm"))
+        let closeButton = add(304, .asset("Close"), L10n.tr("action.cancel"))
+        let confirmButton = add(305, .asset("Complete"), L10n.tr("action.confirm"))
+        segments.append([undoButton, redoButton, saveButton, pinButton, copyButton, closeButton, confirmButton])
+
+        // 按段落填进工具条：空段跳过，相邻非空段之间插一条分隔线
+        var placed = false
+        for segment in segments where !segment.isEmpty {
+            if placed { stack.addArrangedSubview(Self.divider()) }
+            segment.forEach { stack.addArrangedSubview($0) }
+            placed = true
+        }
+
+        // 这几个可能被收进「更多」菜单——按 tag 取回，没有就是 nil
+        shapeButton = toolButtons[ScreenshotToolbarItem.shape.toolbarTag]
+        ocrButton = toolButtons[ScreenshotToolbarItem.ocr.toolbarTag]
+        translateButton = toolButtons[ScreenshotToolbarItem.translate.toolbarTag]
+        qrButton = toolButtons[ScreenshotToolbarItem.qr.toolbarTag]
+        startLongButton = toolButtons[ScreenshotToolbarItem.longCapture.toolbarTag]
+    }
+
+    /// 工具条按钮的图标
+    static func look(for item: ScreenshotToolbarItem) -> ToolbarButton.Look {
+        switch item {
+        case .askAI: return .symbol("sparkles")
+        case .shape: return .asset("Shape")
+        case .arrow: return .asset("Arrow")
+        case .text: return .asset("Text")
+        case .pen: return .asset("Brush")
+        case .stepBadge: return .asset("Callout")
+        case .mosaic: return .asset("Mosaic")
+        case .highlighter: return .asset("Highlight")
+        case .ocr: return .asset("OCR")
+        case .translate: return .asset("Translate")
+        case .qr: return .asset("QRCode")
+        case .longCapture: return .asset("LongCapture")
+        }
     }
 
     required init?(coder: NSCoder) { fatalError("not used") }
@@ -3037,10 +3108,10 @@ final class SelectionToolbar: NSVisualEffectView {
         redoButton.isEnabled = canRedo
         copyButton.isEnabled = hasSelection
         saveButton.isEnabled = hasSelection
-        ocrButton.isEnabled = hasSelection
-        translateButton.isEnabled = hasSelection
-        qrButton.isEnabled = hasSelection
-        startLongButton.isEnabled = hasSelection
+        ocrButton?.isEnabled = hasSelection
+        translateButton?.isEnabled = hasSelection
+        qrButton?.isEnabled = hasSelection
+        startLongButton?.isEnabled = hasSelection
         pinButton.isEnabled = hasSelection
         setShapeAsset(Self.assetName(for: shape))
     }
@@ -3065,7 +3136,8 @@ final class SelectionToolbar: NSVisualEffectView {
     private func setShapeAsset(_ name: String) {
         guard currentShapeAsset != name else { return }
         currentShapeAsset = name
-        shapeButton.setLook(.asset(name))
+        // 形状可能被收进「更多」菜单——那时工具条上没有这个按钮
+        shapeButton?.setLook(.asset(name))
     }
 
     private static func tag(for tool: ScreenshotAnnotation.Kind?) -> Int? {
@@ -3696,7 +3768,7 @@ final class PopupShapeButton: NSButton {
     /// 形状下拉的菜单项（菜单里从上到下的顺序）。建菜单、算勾选态、处理选中
     /// （toolbarAction 的 601...609）全走这一张表——tag 只在这里出现一次，
     /// 不会再出现「菜单里有这一项、动作处理却没接」的形状。
-    private static let menuShapes: [(tag: Int, kind: ScreenshotAnnotation.Kind, key: String)] = [
+    static let menuShapes: [(tag: Int, kind: ScreenshotAnnotation.Kind, key: String)] = [
         (601, .rectangle, "editor.tool.rectangle"),
         (603, .roundedRect, "editor.tool.roundedRect"),
         (602, .ellipse, "editor.tool.ellipse"),
