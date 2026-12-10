@@ -22,6 +22,7 @@ FILES=(
   Sources/Views/ScreenshotEditor/ScreenshotAnnotation.swift
   Sources/Views/ScreenshotEditor/ScreenshotEditorViewModel.swift
   Sources/Views/ScreenshotEditor/ScreenshotEditorView.swift
+  Sources/Views/ScreenshotEditor/ScreenshotEditorShortcuts.swift
   Sources/Views/ScreenshotEditor/ScreenshotEditorWindowController.swift
   Sources/Engine/ScreenshotAnnotationSettings.swift
   Sources/Engine/ScreenshotPinWindow.swift

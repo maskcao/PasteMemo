@@ -62,11 +62,16 @@ struct ScreenshotEditorView: View {
     @State private var viewModel: ScreenshotEditorViewModel
     @FocusState private var textFocused: Bool
 
-    init(image: NSImage, onSave: @escaping (Data) -> Void, onClose: @escaping () -> Void) {
+    init(
+        image: NSImage,
+        viewModel: ScreenshotEditorViewModel? = nil,
+        onSave: @escaping (Data) -> Void,
+        onClose: @escaping () -> Void
+    ) {
         self.image = image
         self.onSave = onSave
         self.onClose = onClose
-        _viewModel = State(initialValue: ScreenshotEditorViewModel(image: image))
+        _viewModel = State(initialValue: viewModel ?? ScreenshotEditorViewModel(image: image))
     }
 
     private var imgW: CGFloat { viewModel.image.size.width }
@@ -193,7 +198,6 @@ struct ScreenshotEditorView: View {
             }
             .buttonStyle(.plain)
             .disabled(!viewModel.canUndo)
-            .keyboardShortcut("z", modifiers: .command)
             .help(L10n.tr("editor.undo"))
 
             Button {
@@ -206,7 +210,6 @@ struct ScreenshotEditorView: View {
             }
             .buttonStyle(.plain)
             .disabled(!viewModel.canRedo)
-            .keyboardShortcut("z", modifiers: [.command, .shift])
             .help(L10n.tr("editor.redo"))
 
             Spacer(minLength: 6)

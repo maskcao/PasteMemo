@@ -18,6 +18,11 @@ final class ScreenshotEditorWindowController: NSObject, NSWindowDelegate {
     /// 会话前最前台应用：编辑器 show() 会激活本应用，「复制到剪贴板」收尾时
     /// 把焦点还回去（RDP 客户端失活期间单击被吞、滚轮变缩放）
     private var restoredApp: NSRunningApplication?
+    /// 当前会话的标注模型：控制器自己持有，⌘Z / ⌘⇧Z 直接调它
+    /// （不靠视图回调绑定——视图的 onAppear 时机不该决定快捷键能不能用）
+    private var viewModel: ScreenshotEditorViewModel?
+    /// 本地按键监听句柄：接管 ⌘Z / ⌘⇧Z
+    private var shortcutMonitor: Any?
 
     static func present(item: ClipItem) {
         guard let data = item.imageData, let image = NSImage(data: data) else { return }
@@ -34,13 +39,17 @@ final class ScreenshotEditorWindowController: NSObject, NSWindowDelegate {
         currentImage = image
         let window = ensureWindow()
         sessionID = UUID()
+        let model = ScreenshotEditorViewModel(image: image)
+        viewModel = model
         hostingView?.rootView = AnyView(ScreenshotEditorView(
             image: image,
+            viewModel: model,
             onSave: { [weak self] pngData in self?.saveToClipboard(pngData: pngData) },
             onClose: { [weak self] in self?.window?.close() }
         ).id(sessionID))
         window.title = L10n.tr("action.annotate")
         fitWindow(to: image.size)
+        installShortcutMonitor()
 
         if !UserDefaults.standard.bool(forKey: "hideDockIcon") {
             NSApp.setActivationPolicy(.regular)
@@ -94,9 +103,61 @@ final class ScreenshotEditorWindowController: NSObject, NSWindowDelegate {
         window?.close()
     }
 
+    // MARK: - 撤销 / 重做快捷键
+
+    /// 本地监听：只在这个编辑器窗口是键窗口时接管 ⌘Z / ⌘⇧Z。
+    ///
+    /// 不用 SwiftUI 的 `.keyboardShortcut`：同一个视图里两个按钮共用基础键 "z"
+    /// （⌘Z 撤销 / ⌘⇧Z 重做）时，SwiftUI 只注册一条等价键且忽略 ⇧，
+    /// 两个组合会打到同一个按钮——重做按不出来，撤销还可能被重做抢走。
+    /// 这里自己按事件接管按键（见 ScreenshotEditorShortcuts）。
+    ///
+    /// 本地监听早于 App 主菜单的系统级「撤销 / 重做」拿到按键，所以主菜单里
+    /// 同样绑着 ⌘Z 的项不会把这两个组合抢走。
+    private func installShortcutMonitor() {
+        guard shortcutMonitor == nil else { return }
+        shortcutMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            guard let self else { return event }
+            return self.handleShortcut(event)
+        }
+    }
+
+    private func handleShortcut(_ event: NSEvent) -> NSEvent? {
+        // 编辑器不在前台（切到主窗口 / 别的 App）时放行，别抢别人的 ⌘Z
+        guard window?.isKeyWindow == true else { return event }
+        // 正在标注文字时，撤销 / 重做归输入框自己
+        if let responder = event.window?.firstResponder, Self.isEditableText(responder) {
+            return event
+        }
+        switch ScreenshotEditorShortcut.action(for: event) {
+        case .undo:
+            viewModel?.undo()
+            return nil
+        case .redo:
+            viewModel?.redo()
+            return nil
+        case nil:
+            return event
+        }
+    }
+
+    /// 输入框正在编辑时，⌘Z / ⌘⇧Z 归输入框（自己的撤销栈）
+    private static func isEditableText(_ responder: Any) -> Bool {
+        if let textView = responder as? NSTextView { return textView.isEditable }
+        if let textField = responder as? NSTextField { return textField.isEditable }
+        return false
+    }
+
+    private func removeShortcutMonitor() {
+        if let shortcutMonitor { NSEvent.removeMonitor(shortcutMonitor) }
+        shortcutMonitor = nil
+        viewModel = nil
+    }
+
     // MARK: - NSWindowDelegate
 
     func windowWillClose(_ notification: Notification) {
+        removeShortcutMonitor()
         hostingView?.rootView = AnyView(ScreenshotEditorView(
             image: NSImage(),
             onSave: { _ in },
