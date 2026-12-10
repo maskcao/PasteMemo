@@ -77,6 +77,57 @@ extension ScreenshotAnnotation.Kind {
     }
 }
 
+/// 形状（多边形 / 星形）的顶点计算：浮层与编辑器共用一套。
+///
+/// 之前浮层和编辑器各写了一份「先 insetBy 再除以 (radius*2) 换算」的算法。
+/// CGRect.insetBy 在宽/高被 inset 成负数时会返回 null rect（原点是 Inf），
+/// 它的 midX/midY 于是变成 Inf，算出来的顶点全是 NaN——而 NSBezierPath.move(to:)
+/// 遇到 NaN 会抛 ObjC 异常。闪退就发生在「选中三角形后按下鼠标」的那一下：
+/// 草稿标注的起点等于终点，矩形是 0×0，内缩后就是 null rect。
+///
+/// 现在改成不做除法的直接算法（等价：radius*scaleX 恒等于 width/2），
+/// 退化矩形一律返回空数组——没东西可画，也就不会算出 NaN。
+enum ShapeGeometry {
+    /// 正多边形顶点（顶点朝上，顺时针）
+    static func polygonPoints(in rect: CGRect, sides: Int) -> [CGPoint] {
+        guard rect.width > 0, rect.height > 0, sides >= 3 else { return [] }
+        let start = -Double.pi / 2
+        return (0..<sides).map { i in
+            let angle = start + Double(i) * (2 * .pi / Double(sides))
+            return CGPoint(
+                x: rect.midX + cos(angle) * rect.width / 2,
+                y: rect.midY + sin(angle) * rect.height / 2
+            )
+        }
+    }
+
+    /// 五角星顶点（顶点朝上）
+    static func starPoints(in rect: CGRect) -> [CGPoint] {
+        guard rect.width > 0, rect.height > 0 else { return [] }
+        let innerRatio = 0.42
+        return (0..<10).map { i in
+            let ratio = i % 2 == 0 ? 1.0 : innerRatio
+            let angle = -Double.pi / 2 + Double(i) * (.pi / 5)
+            return CGPoint(
+                x: rect.midX + cos(angle) * rect.width / 2 * ratio,
+                y: rect.midY + sin(angle) * rect.height / 2 * ratio
+            )
+        }
+    }
+
+    /// 安全内缩（按线宽的一半往里收，让描边整个落在形状里）。
+    ///
+    /// 不用 CGRect.insetBy：宽/高被 inset 成负数时它返回 null rect（原点 Inf），
+    /// 后面拿 midX/midY 算坐标全是 NaN。这里自己算，内缩后非正就返回 nil，
+    /// 调用方直接不画这个形状。
+    static func inset(_ rect: CGRect, by amount: CGFloat) -> CGRect? {
+        let width = rect.width - 2 * amount
+        let height = rect.height - 2 * amount
+        guard width > 0, height > 0 else { return nil }
+        return CGRect(x: rect.minX + amount, y: rect.minY + amount, width: width, height: height)
+    }
+}
+
 enum AnnotationStyle {
     static let palette: [Color] = [
         Color(red: 1.00, green: 0.27, blue: 0.23),
@@ -180,36 +231,35 @@ enum AnnotationRenderer {
             }
 
         case .rectangle:
-            let inset = stroke / 2
-            let path = Path(a.rect.insetBy(dx: inset, dy: inset))
-            context.stroke(path, with: .color(color), lineWidth: stroke)
+            // 退化矩形（按下鼠标还没拖动，起点=终点）不画：内缩后是 null rect
+            guard let rect = ShapeGeometry.inset(a.rect, by: stroke / 2) else { break }
+            context.stroke(Path(rect), with: .color(color), lineWidth: stroke)
 
         case .roundedRect:
-            let inset = stroke / 2
-            let rect = a.rect.insetBy(dx: inset, dy: inset)
             // 圆角随短边缩放（对齐 FloGravity 圆角矩形观感），上限 24pt
+            guard let rect = ShapeGeometry.inset(a.rect, by: stroke / 2) else { break }
             let radius = min(min(rect.width, rect.height) * 0.2, 24)
             let path = Path(roundedRect: rect, cornerRadius: radius)
             context.stroke(path, with: .color(color), lineWidth: stroke)
 
         case .ellipse:
-            let inset = stroke / 2
-            let path = Path(ellipseIn: a.rect.insetBy(dx: inset, dy: inset))
+            guard let rect = ShapeGeometry.inset(a.rect, by: stroke / 2) else { break }
+            let path = Path(ellipseIn: rect)
             context.stroke(path, with: .color(color), lineWidth: stroke)
 
         case .triangle, .pentagon, .hexagon:
-            let inset = stroke / 2
-            let path = Self.regularPolygonPath(kind: a.kind, in: a.rect.insetBy(dx: inset, dy: inset))
+            guard let rect = ShapeGeometry.inset(a.rect, by: stroke / 2) else { break }
+            let path = Self.regularPolygonPath(kind: a.kind, in: rect)
             context.stroke(path, with: .color(color), lineWidth: stroke)
 
         case .star:
-            let inset = stroke / 2
-            let path = Self.starPath(in: a.rect.insetBy(dx: inset, dy: inset))
+            guard let rect = ShapeGeometry.inset(a.rect, by: stroke / 2) else { break }
+            let path = Self.starPath(in: rect)
             context.stroke(path, with: .color(color), lineWidth: stroke)
 
         case .speechBubble, .callout:
-            let inset = stroke / 2
-            let path = Self.bubblePath(kind: a.kind, in: a.rect.insetBy(dx: inset, dy: inset), stroke: stroke)
+            guard let rect = ShapeGeometry.inset(a.rect, by: stroke / 2) else { break }
+            let path = Self.bubblePath(kind: a.kind, in: rect, stroke: stroke)
             context.stroke(path, with: .color(color), lineWidth: stroke)
 
         case .pen, .highlighter:
@@ -283,49 +333,27 @@ enum AnnotationRenderer {
 
     /// 正多边形路径（三角形/五边形/六边形），顶边起、顺时针（对齐浮引形状观感）
     static func regularPolygonPath(kind: ScreenshotAnnotation.Kind, in rect: CGRect) -> Path {
-        let sides: CGFloat
+        let sides: Int
         switch kind {
         case .triangle: sides = 3
         case .pentagon: sides = 5
         default: sides = 6
         }
-        let center = CGPoint(x: rect.midX, y: rect.midY)
-        let radius = min(rect.width, rect.height) / 2
-        let scaleX = rect.width / (radius * 2)
-        let scaleY = rect.height / (radius * 2)
-        // 顶点朝上：从 -90° 开始
-        let start = -Double.pi / 2
-        var path = Path()
-        for i in 0..<Int(sides) {
-            let angle = start + Double(i) * (2 * .pi / Double(sides))
-            let point = CGPoint(
-                x: center.x + cos(angle) * radius * scaleX,
-                y: center.y + sin(angle) * radius * scaleY
-            )
-            if i == 0 { path.move(to: point) } else { path.addLine(to: point) }
-        }
-        path.closeSubpath()
-        return path
+        return path(through: ShapeGeometry.polygonPoints(in: rect, sides: sides))
     }
 
     /// 五角星路径（顶点朝上）
     static func starPath(in rect: CGRect) -> Path {
-        let center = CGPoint(x: rect.midX, y: rect.midY)
-        let outer = min(rect.width, rect.height) / 2
-        let inner = outer * 0.42
-        let scaleX = rect.width / (outer * 2)
-        let scaleY = rect.height / (outer * 2)
+        path(through: ShapeGeometry.starPoints(in: rect))
+    }
+
+    /// 顶点连成路径（空数组 = 空路径，SwiftUI 画出来什么都没有）
+    private static func path(through points: [CGPoint]) -> Path {
         var path = Path()
-        for i in 0..<10 {
-            let radius = i % 2 == 0 ? outer : inner
-            let angle = -Double.pi / 2 + Double(i) * (.pi / 5)
-            let point = CGPoint(
-                x: center.x + cos(angle) * radius * scaleX,
-                y: center.y + sin(angle) * radius * scaleY
-            )
-            if i == 0 { path.move(to: point) } else { path.addLine(to: point) }
-        }
-        path.closeSubpath()
+        guard let first = points.first else { return path }
+        path.move(to: first)
+        for point in points.dropFirst() { path.addLine(to: point) }
+        if points.count > 1 { path.closeSubpath() }
         return path
     }
 

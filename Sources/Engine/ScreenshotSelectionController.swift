@@ -2439,6 +2439,16 @@ final class ScreenshotSelectionSurfaceView: NSView {
         }
     }
 
+    /// 顶点连成路径（空数组 = 什么都不画）。
+    /// NSBezierPath.move(to:) 遇到 NaN/Infinite 坐标会抛 ObjC 异常，
+    /// 所以顶点必须先保证有限——ShapeGeometry 那边已经把退化矩形挡掉了。
+    private static func addPolyline(_ points: [CGPoint], to path: NSBezierPath) {
+        guard let first = points.first else { return }
+        path.move(to: first)
+        for point in points.dropFirst() { path.line(to: point) }
+        if points.count > 1 { path.close() }
+    }
+
     private func drawAnnotation(_ a: ScreenshotAnnotation, imageWidth: CGFloat) {
         let weight = a.strokeScale > 0 ? a.strokeScale : AnnotationStyle.weights[a.weightIndex]
         let stroke = AnnotationStyle.baseStroke(imageWidth: imageWidth) * weight
@@ -2499,14 +2509,18 @@ final class ScreenshotSelectionSurfaceView: NSView {
             }
 
         case .rectangle:
-            let path = NSBezierPath(rect: a.rect.insetBy(dx: stroke / 2, dy: stroke / 2))
+            // 退化矩形（按下鼠标还没拖动，起点=终点）不画：
+            // 内缩后宽/高非正，CGRect.insetBy 会返回 null rect（原点 Inf），
+            // 拿它的坐标算顶点全是 NaN，NSBezierPath.move(to:) 遇 NaN 直接抛异常闪退。
+            guard let rect = ShapeGeometry.inset(a.rect, by: stroke / 2) else { break }
+            let path = NSBezierPath(rect: rect)
             path.lineWidth = stroke
             color.setStroke()
             path.stroke()
 
         case .roundedRect:
-            let rect = a.rect.insetBy(dx: stroke / 2, dy: stroke / 2)
             // 圆角随短边缩放，上限 24pt（与 SwiftUI 绘制路径保持一致）
+            guard let rect = ShapeGeometry.inset(a.rect, by: stroke / 2) else { break }
             let radius = min(min(rect.width, rect.height) * 0.2, 24)
             let path = NSBezierPath(roundedRect: rect, xRadius: radius, yRadius: radius)
             path.lineWidth = stroke
@@ -2514,47 +2528,24 @@ final class ScreenshotSelectionSurfaceView: NSView {
             path.stroke()
 
         case .ellipse:
-            let path = NSBezierPath(ovalIn: a.rect.insetBy(dx: stroke / 2, dy: stroke / 2))
+            guard let rect = ShapeGeometry.inset(a.rect, by: stroke / 2) else { break }
+            let path = NSBezierPath(ovalIn: rect)
             path.lineWidth = stroke
             color.setStroke()
             path.stroke()
 
         case .triangle, .pentagon, .hexagon, .star, .speechBubble, .callout:
             // 与 SwiftUI 渲染共用同一几何（顶点换算成 NSBezierPath）
-            let insetRect = a.rect.insetBy(dx: stroke / 2, dy: stroke / 2)
+            guard let insetRect = ShapeGeometry.inset(a.rect, by: stroke / 2) else { break }
             let path = NSBezierPath()
             path.lineWidth = stroke
             color.setStroke()
             switch a.kind {
             case .triangle, .pentagon, .hexagon:
-                let sides: CGFloat = a.kind == .triangle ? 3 : (a.kind == .pentagon ? 5 : 6)
-                let radius = min(insetRect.width, insetRect.height) / 2
-                let scaleX = insetRect.width / (radius * 2)
-                let scaleY = insetRect.height / (radius * 2)
-                for i in 0..<Int(sides) {
-                    let angle = -Double.pi / 2 + Double(i) * (2 * .pi / Double(sides))
-                    let point = CGPoint(
-                        x: insetRect.midX + cos(angle) * radius * scaleX,
-                        y: insetRect.midY + sin(angle) * radius * scaleY
-                    )
-                    if i == 0 { path.move(to: point) } else { path.line(to: point) }
-                }
-                path.close()
+                let sides: Int = a.kind == .triangle ? 3 : (a.kind == .pentagon ? 5 : 6)
+                Self.addPolyline(ShapeGeometry.polygonPoints(in: insetRect, sides: sides), to: path)
             case .star:
-                let outer = min(insetRect.width, insetRect.height) / 2
-                let inner = outer * 0.42
-                let scaleX = insetRect.width / (outer * 2)
-                let scaleY = insetRect.height / (outer * 2)
-                for i in 0..<10 {
-                    let radius = i % 2 == 0 ? outer : inner
-                    let angle = -Double.pi / 2 + Double(i) * (.pi / 5)
-                    let point = CGPoint(
-                        x: insetRect.midX + cos(angle) * radius * scaleX,
-                        y: insetRect.midY + sin(angle) * radius * scaleY
-                    )
-                    if i == 0 { path.move(to: point) } else { path.line(to: point) }
-                }
-                path.close()
+                Self.addPolyline(ShapeGeometry.starPoints(in: insetRect), to: path)
             default:
                 let tail: CGFloat = min(insetRect.width, insetRect.height) * 0.25
                 if a.kind == .speechBubble {
