@@ -813,6 +813,8 @@
 /* Settings - Shortcut Additional */
 "settings.shortcut.clickToRecord" = "クリックして記録";
 "settings.shortcut.pressKey" = "ショートカットを入力…";
+"settings.shortcut.registrationFailed" = "登録されていません — 他のアプリがこのショートカットを使用している可能性があります。戻ると自動的に再試行します。";
+"settings.shortcut.bareLetterWarning" = "文字 + 修飾キーの組み合わせは、その文字をすべてのアプリで奪います（どのアプリでも大文字を入力できません）。⌘ / ⌃ の使用を推奨します。";
 
 /* Relay - Additional */
 "relay.editItem" = "内容を編集";

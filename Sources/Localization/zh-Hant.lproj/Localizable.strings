@@ -133,6 +133,8 @@
 "settings.shortcut.none" = "未設定";
 "settings.shortcut.clickToRecord" = "點擊錄入";
 "settings.shortcut.pressKey" = "請按快捷鍵…";
+"settings.shortcut.registrationFailed" = "註冊失敗：可能已被其他應用程式佔用，切回本應用程式時會自動重試";
+"settings.shortcut.bareLetterWarning" = "只有字母 + 修飾鍵的組合會佔用該字母的輸入（任何應用程式裡都打不出大寫字母），建議改用 ⌘ / ⌃ 組合";
 "settings.paste" = "貼上";
 "settings.autoPaste" = "按 Enter 直接貼上到應用";
 "settings.addNewLine" = "貼上後自動換行";

@@ -134,6 +134,8 @@
 "settings.shortcut.none" = "Belum diatur";
 "settings.shortcut.clickToRecord" = "Klik untuk merekam";
 "settings.shortcut.pressKey" = "Tekan pintasan…";
+"settings.shortcut.registrationFailed" = "Tidak terdaftar — pintasan ini mungkin dipakai aplikasi lain. Dicoba ulang otomatis saat kembali.";
+"settings.shortcut.bareLetterWarning" = "Huruf + modifier mengambil alih huruf itu di semua aplikasi (tidak bisa mengetik huruf besar di app mana pun). Gunakan ⌘ / ⌃.";
 "settings.paste" = "Tempel";
 "settings.autoPaste" = "Tempel ke app dengan Enter";
 "settings.addNewLine" = "Tambah baris baru setelah tempel";

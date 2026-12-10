@@ -476,6 +476,29 @@ struct AppearancePane: View {
 
 // MARK: - Shortcuts Tab
 
+/// 快捷键行下方的提示：
+/// ① 注册失败（红字）——Carbon 没注册上，这个快捷键在系统里不存在，按了不会有反应；
+///    以前返回值被丢掉，失败完全看不出来，用户只能理解为「有时候不生效」。
+/// ② 裸字母组合（灰字）——只有字母+修饰键时，这个字母的输入会被快捷键占用
+///    （在任何应用里都打不出大写 Z），系统对这类组合的派发也不如带 ⌘ 的稳。
+struct ShortcutHint: View {
+    let failure: HotkeyRegistrationFailure?
+    let keyCode: Int
+    let modifiers: Int
+
+    var body: some View {
+        if failure != nil {
+            Text(L10n.tr("settings.shortcut.registrationFailed"))
+                .font(.caption)
+                .foregroundStyle(.orange)
+        } else if HotkeyCombo.isBareLetterCombo(keyCode: keyCode, modifiers: modifiers) {
+            Text(L10n.tr("settings.shortcut.bareLetterWarning"))
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
+    }
+}
+
 struct ShortcutsTab: View {
     @ObservedObject private var hotkeyManager = HotkeyManager.shared
     private var relayManager: RelayManager { RelayManager.shared }
@@ -513,6 +536,11 @@ struct ShortcutsTab: View {
                         hotkeyModifiers = -1
                     }
                 }
+                ShortcutHint(
+                    failure: hotkeyManager.registrationFailures[.panel],
+                    keyCode: hotkeyKeyCode,
+                    modifiers: hotkeyModifiers
+                )
 
                 // 双击修饰键走 DoubleTapDetector → toggleQuickPanel，和上面的面板快捷键
                 // 是同一个目标的两种唤起方式，所以放在同一组。
@@ -561,6 +589,11 @@ struct ShortcutsTab: View {
                         managerModifiers = -1
                     }
                 }
+                ShortcutHint(
+                    failure: hotkeyManager.registrationFailures[.manager],
+                    keyCode: managerKeyCode,
+                    modifiers: managerModifiers
+                )
 
                 Text(L10n.tr("settings.managerShortcut.scopeHint"))
                     .font(.callout)
@@ -583,6 +616,11 @@ struct ShortcutsTab: View {
                         relayModifiers = -1
                     }
                 }
+                ShortcutHint(
+                    failure: hotkeyManager.registrationFailures[.relay],
+                    keyCode: relayKeyCode,
+                    modifiers: relayModifiers
+                )
 
                 // 接力粘贴快捷键（接力浮窗内逐条粘贴用，默认 ⌃V）。RelayHotkeyHandler 在
                 // 每次 start() 时重读 UserDefaults，所以接力运行中不允许改，暂停/退出后生效。
@@ -615,6 +653,11 @@ struct ShortcutsTab: View {
                         screenshotModifiers = -1
                     }
                 }
+                ShortcutHint(
+                    failure: hotkeyManager.registrationFailures[.screenshot],
+                    keyCode: screenshotKeyCode,
+                    modifiers: screenshotModifiers
+                )
 
                 Text(L10n.tr("settings.screenshot.hint"))
                     .font(.callout)

@@ -791,6 +791,8 @@
 /* Settings - Shortcut */
 "settings.shortcut.clickToRecord" = "Cliquer pour enregistrer";
 "settings.shortcut.pressKey" = "Appuyez sur le raccourci…";
+"settings.shortcut.registrationFailed" = "Non enregistré — un autre app utilise peut-être ce raccourci. Nouvelle tentative automatique au retour.";
+"settings.shortcut.bareLetterWarning" = "Une lettre + modificateur occupe cette lettre partout (plus de majuscules dans aucune app). Préférez ⌘ / ⌃.";
 
 /* Relay */
 "relay.editItem" = "Modifier le contenu";

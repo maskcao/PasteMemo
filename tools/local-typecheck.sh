@@ -32,6 +32,7 @@ FILES=(
   Sources/Engine/LongScreenshotStitcher.swift
   Sources/Engine/ScreenshotCapture.swift
   Sources/Engine/ColorConverter.swift
+  Sources/Engine/HotkeyRegistration.swift
   Sources/Engine/DiagnosticLog.swift
   Sources/Engine/AppFocusRestorer.swift
   Sources/Engine/ScreenshotPixelSampler.swift

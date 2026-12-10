@@ -36,7 +36,7 @@ private nonisolated func hotkeyEventHandler(
     Task { @MainActor in
         switch hotKeyID.id {
         case HOTKEY_ID_QUICK_PANEL:
-            HotkeyManager.shared.toggleQuickPanel()
+            HotkeyManager.shared.togglePanelHotkey()
         case HOTKEY_ID_MANAGER:
             AppAction.shared.openMainWindow?()
         case HOTKEY_ID_RELAY:
@@ -61,6 +61,10 @@ final class HotkeyManager: ObservableObject {
     static let shared = HotkeyManager()
 
     @Published var isQuickPanelVisible = false
+    /// 热键注册失败的原因（键 → 原因）。没有失败就没有这一项。
+    /// 设置界面读它提示「这个快捷键没注册上」——以前返回值被丢掉，
+    /// 注册失败在界面上完全看不出来，用户只能理解为「有时候不生效」。
+    @Published private(set) var registrationFailures: [HotkeyTarget: HotkeyRegistrationFailure] = [:]
     private var hotKeyRef: EventHotKeyRef?
     private var managerHotKeyRef: EventHotKeyRef?
     private var relayHotKeyRef: EventHotKeyRef?
@@ -68,6 +72,13 @@ final class HotkeyManager: ObservableObject {
     /// 置顶期间临时注册的 ⌘1–9 全局热键；取消置顶/关闭面板时注销
     private var quickPasteDigitRefs: [EventHotKeyRef?] = []
     private var eventHandler: EventHandlerRef?
+    /// App 重新激活时重试注册（热键被别人占住后，对方退出就能补上）
+    private var retryObserver: Any?
+    /// Carbon 注册失败时的兜底监听（自己认键）
+    private var fallbackLocalMonitor: Any?
+    private var fallbackGlobalMonitor: Any?
+    /// 面板热键的开关去抖：两条到达路径 + 连按，都只认第一次
+    private var toggleDebouncer = HotkeyToggleDebouncer()
 
     // MARK: - Quick Panel Shortcut
 
@@ -98,6 +109,7 @@ final class HotkeyManager: ObservableObject {
         UserDefaults.standard.set(-1, forKey: "hotkeyKeyCode")
         UserDefaults.standard.set(-1, forKey: "hotkeyModifiers")
         unregisterHotKey()
+        refreshFallbackMonitor()
         objectWillChange.send()
     }
 
@@ -232,6 +244,9 @@ final class HotkeyManager: ObservableObject {
         unregisterHotKey()
         unregisterManagerHotKey()
         unregisterRelayHotKey()
+        // 截图热键也要先注销：同一进程内重复注册同一组合会返回 eventHotKeyExistsErr，
+        // 漏掉这一步会让旧引用泄漏（句柄被覆盖成 nil，之后再也注销不掉）。
+        unregisterScreenshotHotKey()
         if let handler = eventHandler { RemoveEventHandler(handler); eventHandler = nil }
 
         var eventType = EventTypeSpec()
@@ -252,6 +267,46 @@ final class HotkeyManager: ObservableObject {
         registerRelayHotKey()
         registerScreenshotHotKey()
         startDoubleTapDetector()
+        installRetryObserver()
+        refreshFallbackMonitor()
+    }
+
+    /// App 重新激活时重试注册。
+    ///
+    /// 热键注册失败最常见的原因是同一组合被别的应用（或本 App 的另一个实例）占住，
+    /// 对方退出后组合就空出来了——这时补注册一次就能恢复，不必重启 App。
+    private func installRetryObserver() {
+        guard retryObserver == nil else { return }
+        retryObserver = NotificationCenter.default.addObserver(
+            forName: NSApplication.didBecomeActiveNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor in
+                self?.retryFailedRegistrations()
+            }
+        }
+    }
+
+    /// 只重试注册失败的那几个：成功的先不动（同进程内重复注册会失败）
+    ///
+    /// 只重试「组合被占住」这一种：对方退出后组合就空出来了，重试能成。
+    /// 非法 / 不允许这类错误重试多少次都一样，只会白刷日志。
+    private func retryFailedRegistrations() {
+        let failed = registrationFailures.filter { $0.value == .alreadyTaken }.map(\.key)
+        guard !failed.isEmpty else { return }
+        for target in failed {
+            switch target {
+            case .panel: unregisterHotKey(); registerHotKey()
+            case .manager: unregisterManagerHotKey(); registerManagerHotKey()
+            case .relay: unregisterRelayHotKey(); registerRelayHotKey()
+            case .screenshot: unregisterScreenshotHotKey(); registerScreenshotHotKey()
+            }
+        }
+        if registrationFailures.isEmpty {
+            DiagnosticLog.log("HOTKEY retry: all hotkeys registered")
+        }
+        refreshFallbackMonitor()
     }
 
     func updateShortcut(keyCode: Int, modifiers: Int) {
@@ -272,6 +327,11 @@ final class HotkeyManager: ObservableObject {
             RemoveEventHandler(handler)
             eventHandler = nil
         }
+        if let retryObserver {
+            NotificationCenter.default.removeObserver(retryObserver)
+            self.retryObserver = nil
+        }
+        removeFallbackMonitor()
         DoubleTapDetector.shared.stop()
     }
 
@@ -281,7 +341,7 @@ final class HotkeyManager: ObservableObject {
         hotKeyID.signature = HOTKEY_SIGNATURE
         hotKeyID.id = HOTKEY_ID_QUICK_PANEL
 
-        RegisterEventHotKey(
+        let status = RegisterEventHotKey(
             UInt32(currentKeyCode),
             UInt32(currentModifiers),
             hotKeyID,
@@ -289,6 +349,7 @@ final class HotkeyManager: ObservableObject {
             0,
             &hotKeyRef
         )
+        record(status: status, for: .panel)
     }
 
     private func registerManagerHotKey() {
@@ -297,7 +358,7 @@ final class HotkeyManager: ObservableObject {
         hotKeyID.signature = HOTKEY_SIGNATURE
         hotKeyID.id = HOTKEY_ID_MANAGER
 
-        RegisterEventHotKey(
+        let status = RegisterEventHotKey(
             UInt32(managerKeyCode),
             UInt32(managerModifiers),
             hotKeyID,
@@ -305,6 +366,7 @@ final class HotkeyManager: ObservableObject {
             0,
             &managerHotKeyRef
         )
+        record(status: status, for: .manager)
     }
 
     private func unregisterManagerHotKey() {
@@ -319,7 +381,7 @@ final class HotkeyManager: ObservableObject {
         hotKeyID.signature = HOTKEY_SIGNATURE
         hotKeyID.id = HOTKEY_ID_RELAY
 
-        RegisterEventHotKey(
+        let status = RegisterEventHotKey(
             UInt32(relayKeyCode),
             UInt32(relayModifiers),
             hotKeyID,
@@ -327,6 +389,7 @@ final class HotkeyManager: ObservableObject {
             0,
             &relayHotKeyRef
         )
+        record(status: status, for: .relay)
     }
 
     private func unregisterRelayHotKey() {
@@ -341,7 +404,7 @@ final class HotkeyManager: ObservableObject {
         hotKeyID.signature = HOTKEY_SIGNATURE
         hotKeyID.id = HOTKEY_ID_SCREENSHOT
 
-        RegisterEventHotKey(
+        let status = RegisterEventHotKey(
             UInt32(screenshotKeyCode),
             UInt32(screenshotModifiers),
             hotKeyID,
@@ -349,6 +412,17 @@ final class HotkeyManager: ObservableObject {
             0,
             &screenshotHotKeyRef
         )
+        record(status: status, for: .screenshot)
+    }
+
+    /// 记下注册结果：失败要留痕（以前返回值直接丢掉，失败在界面上完全看不出来）
+    private func record(status: OSStatus, for target: HotkeyTarget) {
+        if let failure = HotkeyRegistrationFailure.failure(for: status) {
+            registrationFailures[target] = failure
+            DiagnosticLog.log("HOTKEY register failed: \(target.rawValue) status=\(status)")
+        } else {
+            registrationFailures[target] = nil
+        }
     }
 
     private func unregisterScreenshotHotKey() {
@@ -398,6 +472,49 @@ final class HotkeyManager: ObservableObject {
         guard let ref = hotKeyRef else { return }
         UnregisterEventHotKey(ref)
         hotKeyRef = nil
+    }
+
+    private func removeFallbackMonitor() {
+        if let fallbackLocalMonitor { NSEvent.removeMonitor(fallbackLocalMonitor) }
+        if let fallbackGlobalMonitor { NSEvent.removeMonitor(fallbackGlobalMonitor) }
+        fallbackLocalMonitor = nil
+        fallbackGlobalMonitor = nil
+    }
+
+    /// Carbon 热键注册失败时的兜底：改用 NSEvent 监听自己认键。
+    ///
+    /// Carbon 注册失败（多半是同一组合被别的应用、或本 App 的另一个实例占住了）时，
+    /// 快捷键在系统里根本不存在 → 设置界面显示着「已设置」却永远按不出来。
+    /// 这里用 local（本 App 在前台时）+ global（别的 App 在前台时）监听补上：
+    /// 全局监听需要辅助功能权限（剪贴板监听本来就要），缺权限时只剩前台可用。
+    private func refreshFallbackMonitor() {
+        removeFallbackMonitor()
+        guard registrationFailures[.panel] != nil, !isCleared else { return }
+        let keyCode = currentKeyCode
+        let modifiers = currentModifiers
+        fallbackLocalMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            guard let self,
+                  HotkeyCombo.matches(event: event, keyCode: keyCode, modifiers: modifiers) else { return event }
+            self.togglePanelHotkey()
+            return nil
+        }
+        fallbackGlobalMonitor = NSEvent.addGlobalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            guard let self,
+                  HotkeyCombo.matches(event: event, keyCode: keyCode, modifiers: modifiers) else { return }
+            self.togglePanelHotkey()
+        }
+        DiagnosticLog.log("HOTKEY fallback monitor installed: panel hotkey carbon registration failed")
+    }
+
+    /// 面板热键的触发入口（Carbon 热键事件与兜底监听都走这里）。
+    ///
+    /// 去抖的原因有两条：① Carbon 那条路径要 `Task { @MainActor }` 跳一下才执行，
+    /// 连按两下会「开 → 关」，用户看到的就是「按了没反应」；
+    /// ② 兜底监听和 Carbon 可能对同一次物理按键各报一次。
+    /// 两条路径汇到这里，按时间窗只认第一次。
+    func togglePanelHotkey() {
+        guard toggleDebouncer.shouldFire() else { return }
+        toggleQuickPanel()
     }
 
     func toggleQuickPanel() {

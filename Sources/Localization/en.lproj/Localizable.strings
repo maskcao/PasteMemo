@@ -142,6 +142,8 @@
 "settings.shortcut.none" = "Not set";
 "settings.shortcut.clickToRecord" = "Click to record";
 "settings.shortcut.pressKey" = "Press shortcut…";
+"settings.shortcut.registrationFailed" = "Not registered — this shortcut may be taken by another app. It retries automatically when you switch back.";
+"settings.shortcut.bareLetterWarning" = "A letter + modifier shortcut takes over that letter everywhere (no capital letters in any app). Use ⌘ / ⌃ instead.";
 "settings.doubleTap" = "Double-tap to open";
 "settings.doubleTap.modifier" = "Double-tap Modifier Key";
 "settings.paste" = "Paste";

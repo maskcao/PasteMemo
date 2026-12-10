@@ -134,6 +134,8 @@
 "settings.shortcut.none" = "Non impostata";
 "settings.shortcut.clickToRecord" = "Clicca per registrare";
 "settings.shortcut.pressKey" = "Premi scorciatoia…";
+"settings.shortcut.registrationFailed" = "Non registrato: un'altra app potrebbe usare questa scorciatoia. Viene riprovato automaticamente al ritorno.";
+"settings.shortcut.bareLetterWarning" = "Una lettera + modificatore occupa quella lettera ovunque (niente maiuscole in nessuna app). Usa ⌘ / ⌃.";
 "settings.paste" = "Incolla";
 "settings.autoPaste" = "Incolla nell'app con Invio";
 "settings.addNewLine" = "Aggiungi a capo dopo incolla";

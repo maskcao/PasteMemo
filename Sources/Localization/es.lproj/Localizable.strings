@@ -791,6 +791,8 @@
 /* Settings - Shortcut Recording */
 "settings.shortcut.clickToRecord" = "Haz clic para grabar";
 "settings.shortcut.pressKey" = "Pulsa un atajo…";
+"settings.shortcut.registrationFailed" = "No registrado: puede que otra aplicación esté usando este atajo. Se reintenta automáticamente al volver.";
+"settings.shortcut.bareLetterWarning" = "Una letra + modificador ocupa esa letra en todo el sistema (no podrás escribir mayúsculas en ninguna app). Usa ⌘ / ⌃.";
 
 /* Relay - Additional */
 "relay.editItem" = "Editar contenido";

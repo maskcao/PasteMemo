@@ -134,6 +134,8 @@
 "settings.shortcut.none" = "Не задано";
 "settings.shortcut.clickToRecord" = "Нажмите для записи";
 "settings.shortcut.pressKey" = "Нажмите клавиши…";
+"settings.shortcut.registrationFailed" = "Не зарегистрировано — сочетание может быть занято другим приложением. Повтор автоматически при возврате.";
+"settings.shortcut.bareLetterWarning" = "Буква + модификатор перехватывает эту букву везде (заглавные не набрать ни в одном приложении). Лучше ⌘ / ⌃.";
 "settings.paste" = "Вставка";
 "settings.autoPaste" = "Вставлять в приложение по Enter";
 "settings.addNewLine" = "Добавлять перевод строки после вставки";

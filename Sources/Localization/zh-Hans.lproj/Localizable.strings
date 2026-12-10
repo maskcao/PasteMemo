@@ -142,6 +142,8 @@
 "settings.shortcut.none" = "未设置";
 "settings.shortcut.clickToRecord" = "点击录入";
 "settings.shortcut.pressKey" = "请按快捷键…";
+"settings.shortcut.registrationFailed" = "注册失败：可能已被其他应用占用，切回本应用时会自动重试";
+"settings.shortcut.bareLetterWarning" = "只有字母 + 修饰键的组合会占用该字母的输入（任何应用里都打不出大写字母），建议改用 ⌘ / ⌃ 组合";
 "settings.doubleTap" = "双击按键唤起";
 "settings.doubleTap.modifier" = "双击修饰键";
 "settings.paste" = "粘贴";

@@ -783,6 +783,8 @@
 "settings.doubleTap.modifier" = "Modifikatortaste doppelt tippen";
 "settings.shortcut.clickToRecord" = "Zum Aufnehmen klicken";
 "settings.shortcut.pressKey" = "Tastenkürzel drücken…";
+"settings.shortcut.registrationFailed" = "Nicht registriert – diese Tastenkombination wird möglicherweise von einer anderen App belegt. Beim Zurückwechseln wird automatisch erneut versucht.";
+"settings.shortcut.bareLetterWarning" = "Ein Buchstabe + Modifikator belegt diesen Buchstaben systemweit (in keiner App lassen sich Großbuchstaben schreiben). ⌘ / ⌃ verwenden.";
 
 /* Relay (additional) */
 "relay.editItem" = "Inhalt bearbeiten";
